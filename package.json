@@ -1,0 +1,17 @@
+{
+  "name": "zotero-momo-translate",
+  "version": "0.1.3",
+  "description": "Zotero 7–10 plugin for in-reader translation and MaiMemo (墨墨背单词) cloud notepad sync",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "node scripts/build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  }
+}

@@ -1,0 +1,171 @@
+.momo-pref-container {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 6px 4px 18px;
+  max-width: 720px;
+  font-size: 13px;
+  color: inherit;
+}
+
+.momo-pref-header {
+  padding-bottom: 4px;
+}
+
+.momo-pref-title {
+  margin: 0 0 4px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.momo-pref-subtitle {
+  margin: 0;
+  opacity: 0.78;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.momo-pref-card {
+  border: 1px solid rgba(128, 128, 128, 0.28);
+  border-radius: 8px;
+  padding: 12px 14px;
+  background: rgba(128, 128, 128, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.momo-pref-card-title {
+  margin: 0 0 2px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.momo-pref-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.momo-pref-row-inline {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.momo-pref-label {
+  font-weight: 500;
+  font-size: 12.5px;
+  min-width: 112px;
+}
+
+.momo-pref-control-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.momo-pref-input,
+.momo-pref-select {
+  flex: 1;
+  min-width: 220px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(128, 128, 128, 0.38);
+  background: field;
+  color: fieldtext;
+  font-size: 12.5px;
+}
+
+.momo-pref-btn {
+  padding: 5px 11px;
+  border-radius: 5px;
+  border: 1px solid rgba(128, 128, 128, 0.38);
+  background: rgba(128, 128, 128, 0.1);
+  color: inherit;
+  cursor: pointer;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.momo-pref-btn:hover {
+  background: rgba(128, 128, 128, 0.18);
+}
+
+.momo-pref-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.momo-pref-btn-primary {
+  background: #059669;
+  border-color: #047857;
+  color: #ffffff;
+}
+
+.momo-pref-btn-primary:hover {
+  background: #047857;
+}
+
+.momo-pref-checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.momo-pref-checkbox-row input[type="checkbox"] {
+  margin-top: 2px;
+}
+
+.momo-pref-hint {
+  margin: 0;
+  font-size: 11.5px;
+  opacity: 0.72;
+}
+
+.momo-pref-status {
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  border: 1px solid transparent;
+}
+
+.momo-pref-status.is-info {
+  background: rgba(59, 130, 246, 0.12);
+  border-color: rgba(59, 130, 246, 0.35);
+}
+
+.momo-pref-status.is-success {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #047857;
+}
+
+.momo-pref-status.is-error {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #b91c1c;
+}
+
+.momo-pref-subpanel:not([hidden]) {
+  border-top: 1px dashed rgba(128, 128, 128, 0.3);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .momo-pref-status.is-success {
+    color: #6ee7b7;
+  }
+  .momo-pref-status.is-error {
+    color: #fca5a5;
+  }
+}

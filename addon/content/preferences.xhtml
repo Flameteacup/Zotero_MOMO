@@ -1,0 +1,148 @@
+<vbox xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+      xmlns:html="http://www.w3.org/1999/xhtml"
+      id="momo-translate-pref-pane">
+  <html:div class="momo-pref-container">
+    <html:div class="momo-pref-header">
+      <html:h2 class="momo-pref-title">墨墨划词生词本（Momo Translate）</html:h2>
+      <html:p class="momo-pref-subtitle">在 Zotero 阅读器内划词翻译、自动词形还原、校验墨墨词库收录并去重写入云词本。</html:p>
+    </html:div>
+
+    <!-- 1. 墨墨背单词 API 配置 -->
+    <html:section class="momo-pref-card">
+      <html:h3 class="momo-pref-card-title">1. 墨墨背单词 Open API 配置</html:h3>
+
+      <html:div class="momo-pref-row">
+        <html:label class="momo-pref-label" for="momo-token-input">API Token</html:label>
+        <html:div class="momo-pref-control-group">
+          <html:input id="momo-token-input"
+                      class="momo-pref-input"
+                      type="password"
+                      placeholder="粘贴墨墨 App 开放 API Token"
+                      autocomplete="off" />
+          <html:button id="momo-token-toggle" class="momo-pref-btn" type="button">显示</html:button>
+          <html:button id="momo-test-connect" class="momo-pref-btn momo-pref-btn-primary" type="button">测试连接并加载云词本</html:button>
+        </html:div>
+        <html:p class="momo-pref-hint">获取路径：墨墨背单词 App → 我的 → 更多设置 → 实验功能 → 开放 API</html:p>
+      </html:div>
+
+      <html:div id="momo-status-banner" class="momo-pref-status" hidden="hidden"></html:div>
+
+      <html:div class="momo-pref-row">
+        <html:label class="momo-pref-label" for="momo-notepad-select">目标云词本</html:label>
+        <html:div class="momo-pref-control-group">
+          <html:select id="momo-notepad-select" class="momo-pref-select">
+            <html:option value="">— 请先连接并选择云词本 —</html:option>
+          </html:select>
+          <html:button id="momo-refresh-cache" class="momo-pref-btn" type="button">刷新词本缓存</html:button>
+        </html:div>
+      </html:div>
+
+      <html:div class="momo-pref-row">
+        <html:label class="momo-pref-label" for="momo-new-notepad-title">新建私有云词本</html:label>
+        <html:div class="momo-pref-control-group">
+          <html:input id="momo-new-notepad-title" class="momo-pref-input" type="text"
+                      placeholder="词本名称（默认：Zotero 论文生词本）" />
+        </html:div>
+        <html:label class="momo-pref-label" for="momo-new-notepad-word">首个单词或短语</html:label>
+        <html:div class="momo-pref-control-group">
+          <html:input id="momo-new-notepad-word" class="momo-pref-input" type="text"
+                      placeholder="例如：algorithm" />
+          <html:button id="momo-create-notepad" class="momo-pref-btn" type="button">新建并选中</html:button>
+        </html:div>
+        <html:p class="momo-pref-hint">首词会写入新词本，不会修改上方已选的词本。</html:p>
+      </html:div>
+    </html:section>
+
+    <!-- 2. 生词识别与写入规则 -->
+    <html:section class="momo-pref-card">
+      <html:h3 class="momo-pref-card-title">2. 生词识别与写入规则</html:h3>
+
+      <html:label class="momo-pref-checkbox-row">
+        <html:input id="momo-auto-add" type="checkbox" />
+        <html:span>自动静默加入生词本（划词检测到墨墨收录且未在云词本中时，自动写入）</html:span>
+      </html:label>
+
+      <html:label class="momo-pref-checkbox-row">
+        <html:input id="momo-enable-lemmatize" type="checkbox" />
+        <html:span>启用学术英语词形还原（如 studied → study，analyses → analysis）</html:span>
+      </html:label>
+
+      <html:label class="momo-pref-checkbox-row">
+        <html:input id="momo-verify-vocab" type="checkbox" />
+        <html:span>写入前校验墨墨词库收录（避免拼写错误、符号或公式污染生词本）</html:span>
+      </html:label>
+
+      <html:div class="momo-pref-row momo-pref-row-inline">
+        <html:label class="momo-pref-label" for="momo-append-mode">云词本追加格式</html:label>
+        <html:select id="momo-append-mode" class="momo-pref-select">
+          <html:option value="date_section">按日期分章节追加（#YYYY-MM-DD）</html:option>
+          <html:option value="flat">不分组，直接追加到末尾</html:option>
+        </html:select>
+      </html:div>
+    </html:section>
+
+    <!-- 3. 划词翻译引擎配置 -->
+    <html:section class="momo-pref-card">
+      <html:h3 class="momo-pref-card-title">3. 划词翻译引擎配置</html:h3>
+
+      <html:div class="momo-pref-row momo-pref-row-inline">
+        <html:label class="momo-pref-label" for="momo-translate-engine">默认翻译引擎</html:label>
+        <html:select id="momo-translate-engine" class="momo-pref-select">
+          <html:option value="free">内置免 Key 词典 + 翻译（有道 / FreeDict / Google 兜底）</html:option>
+          <html:option value="openai">OpenAI 兼容接口（DeepSeek / OpenAI / 通义 / Ollama）</html:option>
+          <html:option value="deepl">DeepL API</html:option>
+        </html:select>
+      </html:div>
+
+      <html:div class="momo-pref-row momo-pref-row-inline">
+        <html:label class="momo-pref-label" for="momo-translate-mode">触发范围</html:label>
+        <html:select id="momo-translate-mode" class="momo-pref-select">
+          <html:option value="all">全部文本（单词、短语、长句）</html:option>
+          <html:option value="word_only">仅单词与短语</html:option>
+        </html:select>
+      </html:div>
+
+      <!-- OpenAI Compatible Subpanel -->
+      <html:div id="momo-openai-panel" class="momo-pref-subpanel" hidden="hidden">
+        <html:div class="momo-pref-row">
+          <html:label class="momo-pref-label" for="momo-openai-base-url">Base URL</html:label>
+          <html:input id="momo-openai-base-url"
+                      class="momo-pref-input"
+                      type="text"
+                      placeholder="https://api.openai.com/v1" />
+        </html:div>
+        <html:div class="momo-pref-row">
+          <html:label class="momo-pref-label" for="momo-openai-api-key">API Key</html:label>
+          <html:input id="momo-openai-api-key"
+                      class="momo-pref-input"
+                      type="password"
+                      placeholder="sk-..."
+                      autocomplete="off" />
+        </html:div>
+        <html:div class="momo-pref-row">
+          <html:label class="momo-pref-label" for="momo-openai-model">Model</html:label>
+          <html:input id="momo-openai-model"
+                      class="momo-pref-input"
+                      type="text"
+                      placeholder="gpt-4o-mini" />
+        </html:div>
+      </html:div>
+
+      <!-- DeepL Subpanel -->
+      <html:div id="momo-deepl-panel" class="momo-pref-subpanel" hidden="hidden">
+        <html:div class="momo-pref-row">
+          <html:label class="momo-pref-label" for="momo-deepl-api-key">DeepL API Key</html:label>
+          <html:input id="momo-deepl-api-key"
+                      class="momo-pref-input"
+                      type="password"
+                      placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx:fx"
+                      autocomplete="off" />
+        </html:div>
+        <html:label class="momo-pref-checkbox-row">
+          <html:input id="momo-deepl-free" type="checkbox" />
+          <html:span>使用 DeepL API Free 端点（api-free.deepl.com）</html:span>
+        </html:label>
+      </html:div>
+    </html:section>
+  </html:div>
+</vbox>

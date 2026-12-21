@@ -1,0 +1,14 @@
+pref("extensions.zotero.momoTranslate.maimemoToken", "");
+pref("extensions.zotero.momoTranslate.notepadId", "");
+pref("extensions.zotero.momoTranslate.notepadTitle", "");
+pref("extensions.zotero.momoTranslate.autoAdd", false);
+pref("extensions.zotero.momoTranslate.enableLemmatize", true);
+pref("extensions.zotero.momoTranslate.verifyInVocab", true);
+pref("extensions.zotero.momoTranslate.appendMode", "date_section");
+pref("extensions.zotero.momoTranslate.translateEngine", "free");
+pref("extensions.zotero.momoTranslate.translateMode", "all");
+pref("extensions.zotero.momoTranslate.openaiBaseUrl", "https://api.openai.com/v1");
+pref("extensions.zotero.momoTranslate.openaiApiKey", "");
+pref("extensions.zotero.momoTranslate.openaiModel", "gpt-4o-mini");
+pref("extensions.zotero.momoTranslate.deeplApiKey", "");
+pref("extensions.zotero.momoTranslate.deeplUseFreeEndpoint", true);
