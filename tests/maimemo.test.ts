@@ -461,6 +461,24 @@ describe("MaiMemoManager", () => {
     expect(calls.map((c) => c.method)).toEqual(["GET", "POST", "GET"]);
   });
 
+  it("tolerates server-normalized line endings and trailing newlines on write confirmation", async () => {
+    const { http } = createMockHttp(({ method }) => ({
+      status: 200,
+      text: "",
+      json: {
+        notepad:
+          method === "GET"
+            ? complete
+            : { ...complete, content: "old\r\nnew\r\n" },
+      },
+    }));
+    const manager = new MaiMemoManager(new MaiMemoClient(http), { defaultBatchDelayMs: 0 });
+    await expect(manager.addWordToNotepad(FAKE_TOKEN, "np", "new", "flat")).resolves.toMatchObject({
+      added: true,
+      alreadyExisted: false,
+    });
+  });
+
   it("shares simultaneous cache misses only within the same notepad", async () => {
     const { http, calls } = createMockHttp(({ url }) => {
       const id = url.split("/").pop();

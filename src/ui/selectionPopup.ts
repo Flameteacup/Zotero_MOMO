@@ -182,6 +182,11 @@ const POPUP_CSS = `
 .momo-popup-footer {
   color: var(--fill-secondary, inherit);
 }
+[data-color-scheme="dark"] .momo-popup-action:not(.is-primary):not(.is-done):not(.is-warn):not(.is-error) {
+  background: rgba(148, 163, 184, 0.16);
+  border-color: rgba(148, 163, 184, 0.35);
+  color: var(--fill-primary, #e2e8f0);
+}
 [data-color-scheme="dark"] .momo-popup-action.is-done,
 [data-color-scheme="dark"] .momo-popup-lemma,
 [data-color-scheme="dark"] .momo-popup-pos,

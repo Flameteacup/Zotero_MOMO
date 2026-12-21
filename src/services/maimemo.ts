@@ -89,6 +89,10 @@ function extractNotepadsList(json: unknown): MaiMemoNotepad[] {
   return items.map(normalizeNotepad).filter((n): n is MaiMemoNotepad => n !== null);
 }
 
+function normalizeContentForConfirm(content: string): string {
+  return content.replace(/\r\n/g, "\n").trim();
+}
+
 function extractSingleNotepad(json: unknown): Record<string, unknown> | null {
   const root = asRecord(json);
   if (!root) return null;
@@ -350,12 +354,16 @@ export class MaiMemoClient {
     const error = new MaiMemoApiError("未能确认云词本已更新，请刷新后重试。", res.status, "API_ERROR");
     if (updated && updated.id !== notepadId) throw error;
     if (updated && typeof raw?.content === "string") {
-      if (updated.content !== notepad.content) throw error;
+      if (normalizeContentForConfirm(updated.content) !== normalizeContentForConfirm(notepad.content)) {
+        throw error;
+      }
       return updated;
     }
     if (asRecord(res.json)?.success !== true) throw error;
     const confirmed = await this.getNotepad(token, notepadId);
-    if (confirmed.content !== notepad.content) throw error;
+    if (normalizeContentForConfirm(confirmed.content) !== normalizeContentForConfirm(notepad.content)) {
+      throw error;
+    }
     return confirmed;
   }
 

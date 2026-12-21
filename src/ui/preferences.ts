@@ -116,12 +116,20 @@ function initPreferences(win: PrefWindow): void {
     }
 
     const desired = selectId ?? getConfig(zotero).notepadId;
-    if (desired && notepads.some((n) => n.id === desired)) {
-      notepadSelect.value = desired;
+    const matched = desired ? notepads.find((n) => n.id === desired) : undefined;
+    if (matched) {
+      notepadSelect.value = matched.id;
+      setPref("notepadTitle", matched.title, zotero);
     } else if (notepads.length === 1) {
       notepadSelect.value = notepads[0].id;
       setPref("notepadId", notepads[0].id, zotero);
       setPref("notepadTitle", notepads[0].title, zotero);
+      getRuntimeServices(zotero).manager?.invalidateCache();
+    } else if (desired) {
+      notepadSelect.value = "";
+      setPref("notepadId", "", zotero);
+      setPref("notepadTitle", "", zotero);
+      getRuntimeServices(zotero).manager?.invalidateCache();
     }
   };
 

@@ -97,3 +97,102 @@ describe("reader lifecycle", () => {
     expect(second.textContent).toContain("已自动加入");
   });
 });
+
+describe("preferences pane", () => {
+  it("clears a deleted notepadId and syncs renamed titles when loading notepads", async () => {
+    const prefs: Record<string, unknown> = {
+      maimemoToken: "mock-token",
+      notepadId: "deleted-id",
+      notepadTitle: "Old Deleted Pad",
+    };
+    const invalidateCache = vi.fn();
+    let returnedPads = [
+      { id: "np-1", title: "Pad 1", status: "UNPUBLISHED", brief: "", content: "", tags: [] },
+      { id: "np-2", title: "Pad 2", status: "UNPUBLISHED", brief: "", content: "", tags: [] },
+    ];
+
+    class PrefElement {
+      value = "";
+      checked = false;
+      hidden = false;
+      disabled = false;
+      type = "text";
+      textContent = "";
+      className = "";
+      attrs = new Map<string, string>();
+      children: PrefElement[] = [];
+      listeners = new Map<string, Array<() => void | Promise<void>>>();
+      getAttribute(k: string) { return this.attrs.get(k) ?? null; }
+      setAttribute(k: string, v: string) { this.attrs.set(k, v); }
+      appendChild(child: PrefElement) { this.children.push(child); }
+      addEventListener(type: string, fn: () => void | Promise<void>) {
+        const list = this.listeners.get(type) ?? [];
+        list.push(fn);
+        this.listeners.set(type, list);
+      }
+      async trigger(type: string) {
+        for (const fn of this.listeners.get(type) ?? []) await fn();
+      }
+    }
+
+    const elements = new Map<string, PrefElement>();
+    const ids = [
+      "momo-translate-pref-pane", "momo-token-input", "momo-token-toggle",
+      "momo-test-connect", "momo-status-banner", "momo-notepad-select",
+      "momo-refresh-cache", "momo-new-notepad-title", "momo-new-notepad-word",
+      "momo-create-notepad", "momo-auto-add", "momo-enable-lemmatize",
+      "momo-verify-vocab", "momo-append-mode", "momo-translate-engine",
+      "momo-translate-mode", "momo-openai-panel", "momo-openai-base-url",
+      "momo-openai-api-key", "momo-openai-model", "momo-deepl-panel",
+      "momo-deepl-api-key", "momo-deepl-free",
+    ];
+    for (const id of ids) elements.set(id, new PrefElement());
+
+    const mockDoc = {
+      getElementById: (id: string) => elements.get(id) ?? null,
+      createElementNS: () => new PrefElement(),
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    const mockZotero = {
+      Prefs: {
+        get: (k: string) => prefs[k.split(".").pop()!],
+        set: (k: string, v: unknown) => { prefs[k.split(".").pop()!] = v; },
+      },
+      MomoTranslate: {
+        getManager: () => ({
+          listNotepads: async () => returnedPads,
+          invalidateCache,
+        }),
+        getTranslator: () => ({ clearCache() {} }),
+      },
+    };
+    vi.stubGlobal("document", mockDoc);
+    vi.stubGlobal("Zotero", mockZotero);
+    vi.stubGlobal("window", { document: mockDoc, Zotero: mockZotero });
+
+    vi.resetModules();
+    await import("../src/ui/preferences");
+
+    const testConnectBtn = elements.get("momo-test-connect")!;
+    const selectEl = elements.get("momo-notepad-select")!;
+    await testConnectBtn.trigger("click");
+
+    expect(selectEl.value).toBe("");
+    expect(prefs.notepadId).toBe("");
+    expect(prefs.notepadTitle).toBe("");
+    expect(invalidateCache).toHaveBeenCalledTimes(1);
+
+    // Also verifies renamed notepad title gets synced when ID still exists
+    prefs.notepadId = "np-1";
+    prefs.notepadTitle = "Outdated Title";
+    returnedPads = [
+      { id: "np-1", title: "Renamed Pad 1", status: "UNPUBLISHED", brief: "", content: "", tags: [] },
+      { id: "np-2", title: "Pad 2", status: "UNPUBLISHED", brief: "", content: "", tags: [] },
+    ];
+    await testConnectBtn.trigger("click");
+
+    expect(selectEl.value).toBe("np-1");
+    expect(prefs.notepadTitle).toBe("Renamed Pad 1");
+  });
+});
