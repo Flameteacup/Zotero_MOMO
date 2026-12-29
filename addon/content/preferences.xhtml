@@ -98,7 +98,7 @@
         <html:label class="momo-pref-label" for="momo-translate-mode">触发范围</html:label>
         <html:select id="momo-translate-mode" class="momo-pref-select">
           <html:option value="all">全部文本（单词、短语、长句）</html:option>
-          <html:option value="word_only">仅单词与短语</html:option>
+          <html:option value="word_only">单词、短语与专业术语</html:option>
         </html:select>
       </html:div>
 
@@ -143,6 +143,70 @@
           <html:span>使用 DeepL API Free 端点（api-free.deepl.com）</html:span>
         </html:label>
       </html:div>
+    </html:section>
+
+    <!-- 4. 划词卡片与发音 -->
+    <html:section class="momo-pref-card">
+      <html:h3 class="momo-pref-card-title">4. 划词卡片与发音</html:h3>
+      <html:div class="momo-pref-control-group momo-layout-options">
+        <html:label>字号 <html:input id="momo-popup-font" type="number" min="11" max="18"/> px</html:label>
+        <html:label>宽度 <html:input id="momo-popup-width" type="number" min="210" max="420"/> px</html:label>
+        <html:label>口音
+          <html:select id="momo-speech-accent">
+            <html:option value="en-US">美式英语</html:option>
+            <html:option value="en-GB">英式英语</html:option>
+          </html:select>
+        </html:label>
+      </html:div>
+      <html:label class="momo-pref-checkbox-row">
+        <html:input id="momo-popup-expanded" type="checkbox"/> 默认展开完整释义和例句
+      </html:label>
+      <html:label class="momo-pref-checkbox-row">
+        <html:input id="momo-auto-speak" type="checkbox"/> 划选单词或术语后自动朗读（使用系统语音）
+      </html:label>
+      <html:p class="momo-pref-hint">卡片打开时，按 Alt + Shift 并搭配 P 朗读、C 复制双语、G 收藏至术语本、M 加入墨墨。</html:p>
+    </html:section>
+
+    <!-- 5. 本地专业术语本 -->
+    <html:section class="momo-pref-card">
+      <html:h3 class="momo-pref-card-title">5. 本地专业术语本</html:h3>
+
+      <html:label class="momo-pref-checkbox-row">
+        <html:input id="momo-auto-save-glossary" type="checkbox" />
+        <html:span>墨墨词库未收录时，自动存入本地专业术语本（记录音标、释义、例句与来源论文）</html:span>
+      </html:label>
+
+      <html:div class="momo-pref-row">
+        <html:p id="momo-glossary-summary" class="momo-pref-hint">正在加载本地术语本...</html:p>
+        <html:p id="momo-glossary-path" class="momo-pref-hint" hidden="hidden"></html:p>
+      </html:div>
+
+      <html:div class="momo-pref-control-group">
+        <html:input id="momo-glossary-search"
+                    class="momo-pref-input"
+                    type="text"
+                    placeholder="搜索术语、释义、分类、备注或来源论文" />
+        <html:select id="momo-category-filter" class="momo-pref-select" aria-label="按分类筛选">
+          <html:option value="">全部分类</html:option>
+        </html:select>
+        <html:button id="momo-glossary-refresh" class="momo-pref-btn" type="button">刷新</html:button>
+      </html:div>
+
+      <html:div class="momo-pref-control-group">
+        <html:button id="momo-export-md" class="momo-pref-btn momo-pref-btn-primary" type="button">导出 Markdown / Obsidian</html:button>
+        <html:button id="momo-export-anki" class="momo-pref-btn" type="button">导出 Anki 卡片 (.tsv)</html:button>
+        <html:button id="momo-export-csv" class="momo-pref-btn" type="button">导出 CSV 表格</html:button>
+      </html:div>
+      <html:div class="momo-pref-control-group">
+        <html:button id="momo-backup" class="momo-pref-btn" type="button">备份 JSON</html:button>
+        <html:button id="momo-restore" class="momo-pref-btn" type="button">合并备份</html:button>
+        <html:button id="momo-glossary-clear" class="momo-pref-btn momo-pref-btn-danger" type="button">清空术语本</html:button>
+      </html:div>
+
+      <html:p class="momo-pref-hint">无需配置墨墨即可手动收藏。导出和备份包含全部词条，合并时跳过已存在的术语。</html:p>
+      <html:div id="momo-glossary-status" class="momo-pref-status" hidden="hidden"></html:div>
+
+      <html:div id="momo-glossary-list" class="momo-glossary-list"></html:div>
     </html:section>
   </html:div>
 </vbox>

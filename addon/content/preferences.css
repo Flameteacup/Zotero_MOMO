@@ -161,6 +161,81 @@
   gap: 8px;
 }
 
+.momo-pref-btn-danger {
+  color: #b91c1c;
+  border-color: rgba(239, 68, 68, 0.4);
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.momo-pref-btn-danger:hover {
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.momo-glossary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.momo-glossary-item {
+  border: 1px solid rgba(128, 128, 128, 0.24);
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: rgba(128, 128, 128, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.momo-glossary-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.momo-glossary-term {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.momo-glossary-meta {
+  font-size: 11px;
+  opacity: 0.72;
+  margin-left: 6px;
+  font-weight: 400;
+}
+
+.momo-glossary-def {
+  font-size: 12px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.momo-glossary-sub {
+  font-size: 11px;
+  opacity: 0.72;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.momo-glossary-empty {
+  padding: 12px 10px;
+  text-align: center;
+  font-size: 12px;
+  opacity: 0.7;
+  border: 1px dashed rgba(128, 128, 128, 0.3);
+  border-radius: 6px;
+}
+
+.momo-glossary-del {
+  padding: 2px 7px;
+  font-size: 11px;
+}
+
 @media (prefers-color-scheme: dark) {
   .momo-pref-status.is-success {
     color: #6ee7b7;
@@ -168,4 +243,43 @@
   .momo-pref-status.is-error {
     color: #fca5a5;
   }
+  .momo-pref-btn-danger {
+    color: #fca5a5;
+    border-color: rgba(248, 113, 113, 0.45);
+    background: rgba(239, 68, 68, 0.16);
+  }
 }
+
+.momo-pref-container [hidden] { display: none !important; }
+.momo-layout-options { gap: 12px; }
+.momo-layout-options input { width: 64px; }
+.momo-layout-options input, .momo-layout-options select {
+  color: fieldtext;
+  background: field;
+  border: 1px solid rgba(128,128,128,.4);
+  border-radius: 5px;
+  padding: 4px;
+}
+#momo-category-filter { min-width: 118px; max-width: 165px; }
+.momo-glossary-item-head > div:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.momo-glossary-editor { display: flex; flex-direction: column; gap: 6px; }
+.momo-glossary-editor .momo-pref-input {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  flex: auto;
+  font: inherit;
+}
+.momo-glossary-editor textarea { resize: vertical; min-height: 48px; }
+.momo-glossary-editor label { font-size: 12px; }
+.momo-glossary-category {
+  font-size: 11px;
+  border-radius: 4px;
+  background: rgba(93,120,180,.15);
+  padding: 2px 6px;
+  margin-left: 6px;
+  white-space: normal;
+}
+.momo-glossary-note { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.momo-glossary-def { white-space: pre-wrap; }
+#momo-glossary-path, #momo-glossary-status { overflow-wrap: anywhere; }

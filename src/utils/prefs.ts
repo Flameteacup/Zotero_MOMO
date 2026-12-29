@@ -7,6 +7,12 @@ export const DEFAULT_CONFIG: PluginConfig = {
   notepadId: "",
   notepadTitle: "",
   autoAdd: false,
+  autoSaveGlossary: false,
+  speechAccent: "en-US",
+  autoSpeak: false,
+  popupExpanded: false,
+  popupFontSize: 13,
+  popupWidth: 290,
   enableLemmatize: true,
   verifyInVocab: true,
   appendMode: "date_section",
@@ -48,6 +54,10 @@ export function setPref<K extends keyof PluginConfig>(
 }
 
 export function getConfig(zotero?: ZoteroLike): PluginConfig {
+  const numericPref = (key: "popupFontSize" | "popupWidth", min: number, max: number) => {
+    const value = Number(getPref(key, DEFAULT_CONFIG[key], zotero));
+    return Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : DEFAULT_CONFIG[key];
+  };
   const appendRaw = String(getPref("appendMode", DEFAULT_CONFIG.appendMode, zotero));
   const appendMode: AppendMode = appendRaw === "flat" ? "flat" : "date_section";
 
@@ -62,7 +72,13 @@ export function getConfig(zotero?: ZoteroLike): PluginConfig {
     maimemoToken: String(getPref("maimemoToken", DEFAULT_CONFIG.maimemoToken, zotero) ?? ""),
     notepadId: String(getPref("notepadId", DEFAULT_CONFIG.notepadId, zotero) ?? ""),
     notepadTitle: String(getPref("notepadTitle", DEFAULT_CONFIG.notepadTitle, zotero) ?? ""),
+    speechAccent: getPref<string>("speechAccent", DEFAULT_CONFIG.speechAccent, zotero) === "en-GB" ? "en-GB" : "en-US",
+    autoSpeak: Boolean(getPref("autoSpeak", false, zotero)),
+    popupExpanded: Boolean(getPref("popupExpanded", false, zotero)),
+    popupFontSize: numericPref("popupFontSize", 11, 18),
+    popupWidth: numericPref("popupWidth", 210, 420),
     autoAdd: Boolean(getPref("autoAdd", DEFAULT_CONFIG.autoAdd, zotero)),
+    autoSaveGlossary: Boolean(getPref("autoSaveGlossary", DEFAULT_CONFIG.autoSaveGlossary, zotero)),
     enableLemmatize: Boolean(getPref("enableLemmatize", DEFAULT_CONFIG.enableLemmatize, zotero)),
     verifyInVocab: Boolean(getPref("verifyInVocab", DEFAULT_CONFIG.verifyInVocab, zotero)),
     appendMode,

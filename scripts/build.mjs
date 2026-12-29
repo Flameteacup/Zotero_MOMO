@@ -31,6 +31,11 @@ function copyStaticFiles(srcDir, dstDir) {
 
 async function build() {
   const manifest = JSON.parse(fs.readFileSync(path.join(addonDir, "manifest.json"), "utf8"));
+  const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, "package.json"), "utf8"));
+  const lock = JSON.parse(fs.readFileSync(path.join(rootDir, "package-lock.json"), "utf8"));
+  if ([manifest.version, lock.version, lock.packages[""].version].some(v => v !== pkg.version)) {
+    throw new Error("Version mismatch in package.json, package-lock.json or addon/manifest.json");
+  }
   for (const key of ["id", "update_url", "strict_max_version"]) {
     if (!manifest.applications?.zotero?.[key]) {
       throw new Error(`Missing required Zotero manifest field: applications.zotero.${key}`);

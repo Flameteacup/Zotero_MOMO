@@ -211,6 +211,7 @@ export function parseGoogleGtx(query: string, json: unknown): TranslationResult 
 export class TranslatorService {
   private readonly http: HttpClient;
   private readonly cache = new Map<string, TranslationResult>();
+  private readonly pending = new Map<string, Promise<TranslationResult>>();
   private readonly maxCacheSize = 200;
 
   constructor(http: HttpClient) {
@@ -219,6 +220,7 @@ export class TranslatorService {
 
   clearCache(): void {
     this.cache.clear();
+    this.pending.clear();
   }
 
   private getCacheKey(text: string, kind: SelectionKind, config: PluginConfig): string {
@@ -264,17 +266,21 @@ export class TranslatorService {
       return cached;
     }
 
-    let result: TranslationResult;
-    if (config.translateEngine === "openai") {
-      result = await this.translateWithOpenAI(query, kind, config);
-    } else if (config.translateEngine === "deepl") {
-      result = await this.translateWithDeepL(query, config);
-    } else {
-      result = await this.translateWithFreeChain(query, kind);
+    const inFlight = this.pending.get(cacheKey);
+    if (inFlight) return inFlight;
+    const request = config.translateEngine === "openai"
+      ? this.translateWithOpenAI(query, kind, config)
+      : config.translateEngine === "deepl"
+        ? this.translateWithDeepL(query, config)
+        : this.translateWithFreeChain(query, kind);
+    this.pending.set(cacheKey, request);
+    try {
+      const result = await request;
+      if (this.pending.get(cacheKey) === request) this.setCache(cacheKey, result);
+      return result;
+    } finally {
+      if (this.pending.get(cacheKey) === request) this.pending.delete(cacheKey);
     }
-
-    this.setCache(cacheKey, result);
-    return result;
   }
 
   private async translateWithFreeChain(
@@ -282,15 +288,18 @@ export class TranslatorService {
     kind: SelectionKind,
   ): Promise<TranslationResult> {
     const encoded = encodeURIComponent(query);
+    // Cap the sequential chain at 10 s even on unstable networks.
+    const deadline = Date.now() + 10_000;
+    const get = (url: string, limit: number) => {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error("翻译超时");
+      return this.http.request({ method: "GET", url, timeoutMs: Math.min(limit, remaining) });
+    };
 
     if (kind === "word") {
       // 1. Youdao JSON API (best Chinese meanings + phonetics + example)
       try {
-        const res = await this.http.request({
-          method: "GET",
-          url: `https://dict.youdao.com/jsonapi?q=${encoded}`,
-          timeoutMs: 6000,
-        });
+        const res = await get(`https://dict.youdao.com/jsonapi?q=${encoded}`, 2000);
         if (res.status >= 200 && res.status < 300) {
           const parsed = parseYoudaoJsonApi(query, res.json);
           if (parsed) return parsed;
@@ -301,11 +310,7 @@ export class TranslatorService {
 
       // 2. Youdao Suggest API
       try {
-        const res = await this.http.request({
-          method: "GET",
-          url: `https://dict.youdao.com/suggest?num=3&ver=3.0&doctype=json&cache=false&le=en&q=${encoded}`,
-          timeoutMs: 6000,
-        });
+        const res = await get(`https://dict.youdao.com/suggest?num=3&ver=3.0&doctype=json&cache=false&le=en&q=${encoded}`, 2000);
         if (res.status >= 200 && res.status < 300) {
           const parsed = parseYoudaoSuggest(query, res.json);
           if (parsed) return parsed;
@@ -316,11 +321,7 @@ export class TranslatorService {
 
       // 3. Free Dictionary API (English definitions + phonetics)
       try {
-        const res = await this.http.request({
-          method: "GET",
-          url: `https://api.dictionaryapi.dev/api/v2/entries/en/${encoded}`,
-          timeoutMs: 6000,
-        });
+        const res = await get(`https://api.dictionaryapi.dev/api/v2/entries/en/${encoded}`, 2000);
         if (res.status >= 200 && res.status < 300) {
           const parsed = parseFreeDictionary(query, res.json);
           if (parsed) return parsed;
@@ -332,11 +333,7 @@ export class TranslatorService {
 
     // Phrase / sentence (or word fallback): Google Translate gtx
     try {
-      const res = await this.http.request({
-        method: "GET",
-        url: `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&dt=bd&q=${encoded}`,
-        timeoutMs: 8000,
-      });
+      const res = await get(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&dt=bd&q=${encoded}`, 4000);
       if (res.status >= 200 && res.status < 300) {
         const parsed = parseGoogleGtx(query, res.json);
         if (parsed) return parsed;
@@ -347,11 +344,7 @@ export class TranslatorService {
 
     // Final fallback: MyMemory
     try {
-      const res = await this.http.request({
-        method: "GET",
-        url: `https://api.mymemory.translated.net/get?q=${encoded}&langpair=en|zh-CN`,
-        timeoutMs: 8000,
-      });
+      const res = await get(`https://api.mymemory.translated.net/get?q=${encoded}&langpair=en|zh-CN`, 4000);
       const root = asRecord(res.json);
       const data = root ? asRecord(root.responseData) : null;
       const translatedText = data && typeof data.translatedText === "string"
@@ -385,7 +378,7 @@ export class TranslatorService {
     }
 
     const systemPrompt =
-      kind === "word" || kind === "phrase"
+      kind !== "sentence"
         ? "你是学术英语词典助手。请简洁输出该英文词或短语的音标（如有）、常见词性与学术中文释义，不超过 4 行，不要多余寒暄。"
         : "你是学术论文翻译助手。请将用户给出的英文准确、自然地翻译为简体中文，只输出译文。";
 

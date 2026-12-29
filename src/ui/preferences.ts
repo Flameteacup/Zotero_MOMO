@@ -1,10 +1,46 @@
-import type { AppendMode, MaiMemoNotepad, TranslateEngine, TranslateMode, ZoteroLike } from "../core/types";
+import {
+  formatGlossaryForAnkiTsv,
+  formatGlossaryForCsv,
+  formatGlossaryForMarkdown,
+  getExportFileMeta,
+} from "../core/glossaryExport";
+import type {
+  AppendMode,
+  GlossaryEntry,
+  GlossaryExportFormat,
+  MaiMemoNotepad,
+  TranslateEngine,
+  TranslateMode,
+  ZoteroLike,
+} from "../core/types";
+import { parseGlossary, serializeGlossary, type GlossaryService } from "../services/glossary";
 import type { MaiMemoManager } from "../services/maimemo";
 import type { TranslatorService } from "../services/translator";
 import { getConfig, setPref } from "../utils/prefs";
 
 interface PrefWindow extends Window {
   Zotero?: ZoteroLike;
+}
+
+interface FilePickerInstance {
+  modeSave: number;
+  modeOpen: number;
+  returnOK: number;
+  returnReplace: number;
+  defaultString: string;
+  file?: string | { path?: string } | null;
+  init(win: Window, title: string, mode: number): void;
+  appendFilter?(title: string, filter: string): void;
+  show(): Promise<number>;
+}
+
+interface ChromeUtilsLike {
+  importESModule(uri: string): { FilePicker: new () => FilePickerInstance };
+}
+
+interface IOUtilsWriteLike {
+  readUTF8?(path: string): Promise<string>;
+  writeUTF8?(path: string, data: string): Promise<void>;
 }
 
 function getEl<T extends HTMLElement>(doc: Document, id: string): T | null {
@@ -25,12 +61,82 @@ function setStatus(
 function getRuntimeServices(zotero?: ZoteroLike): {
   manager: MaiMemoManager | null;
   translator: TranslatorService | null;
+  glossary: GlossaryService | null;
 } {
   const api = zotero?.MomoTranslate;
   return {
     manager: (api?.getManager?.() as MaiMemoManager | undefined) ?? null,
     translator: (api?.getTranslator?.() as TranslatorService | undefined) ?? null,
+    glossary: (api?.getGlossary?.() as GlossaryService | undefined) ?? null,
   };
+}
+
+async function exportGlossaryFile(
+  win: PrefWindow,
+  zotero: ZoteroLike | undefined,
+  format: GlossaryExportFormat | "backup",
+  entries: GlossaryEntry[],
+): Promise<{ saved: boolean; path?: string }> {
+  const content =
+    format === "backup" ? serializeGlossary(entries) :
+    format === "anki_tsv"
+      ? formatGlossaryForAnkiTsv(entries)
+      : format === "csv"
+        ? formatGlossaryForCsv(entries)
+        : formatGlossaryForMarkdown(entries);
+  const meta = format === "backup"
+    ? { filename: "zotero-glossary-" + new Date().toISOString().slice(0, 10) + ".json",
+        filterLabel: "JSON 备份", filterPattern: "*.json" }
+    : getExportFileMeta(format);
+
+  const chromeUtils = (globalThis as { ChromeUtils?: ChromeUtilsLike }).ChromeUtils;
+  if (!chromeUtils?.importESModule) {
+    throw new Error("当前环境不支持原生文件保存对话框。");
+  }
+
+  const { FilePicker } = chromeUtils.importESModule("chrome://zotero/content/modules/filePicker.mjs");
+  const fp = new FilePicker();
+  fp.init(win, `导出专业术语本（${meta.filterLabel}）`, fp.modeSave);
+  fp.defaultString = meta.filename;
+  fp.appendFilter?.(meta.filterLabel, meta.filterPattern);
+
+  const rv = await fp.show();
+  if (rv !== fp.returnOK && rv !== fp.returnReplace) {
+    return { saved: false };
+  }
+
+  const filePath = typeof fp.file === "string" ? fp.file : fp.file?.path;
+  if (!filePath) {
+    throw new Error("未能获取目标导出文件路径。");
+  }
+
+  const live = getRuntimeServices(zotero).glossary?.getStoragePath();
+  if (live && [live, live + ".bak", live + ".tmp", live + ".bak.tmp"].includes(filePath)) {
+    throw new Error("请另选导出位置，避免覆盖正在使用的术语本或自动备份。");
+  }
+  const io = (globalThis as { IOUtils?: IOUtilsWriteLike }).IOUtils;
+  if (typeof io?.writeUTF8 === "function") {
+    await io.writeUTF8(filePath, content);
+  } else if (zotero?.File?.putContentsAsync) {
+    await zotero.File.putContentsAsync(filePath, content);
+  } else {
+    throw new Error("当前环境不支持写入导出文件。");
+  }
+
+  return { saved: true, path: filePath };
+}
+
+async function pickBackup(win: PrefWindow): Promise<string | null> {
+  const { ChromeUtils, IOUtils } = globalThis as { ChromeUtils?: ChromeUtilsLike; IOUtils?: IOUtilsWriteLike };
+  if (!ChromeUtils?.importESModule || !IOUtils?.readUTF8) throw new Error("当前环境暂不支持读取备份。");
+  const { FilePicker } = ChromeUtils.importESModule("chrome://zotero/content/modules/filePicker.mjs");
+  const fp = new FilePicker();
+  fp.init(win, "选择术语本备份", fp.modeOpen);
+  fp.appendFilter?.("术语本备份", "*.json;*.bak");
+  if (await fp.show() !== fp.returnOK) return null;
+  const path = typeof fp.file === "string" ? fp.file : fp.file?.path;
+  if (!path) throw new Error("无法获取备份文件路径。");
+  return IOUtils.readUTF8(path);
 }
 
 function initPreferences(win: PrefWindow): void {
@@ -70,9 +176,54 @@ function initPreferences(win: PrefWindow): void {
   const deeplApiKeyInput = getEl<HTMLInputElement>(doc, "momo-deepl-api-key");
   const deeplFreeCheck = getEl<HTMLInputElement>(doc, "momo-deepl-free");
 
+  const autoSaveGlossaryCheck = getEl<HTMLInputElement>(doc, "momo-auto-save-glossary");
+  const categoryFilter = getEl<HTMLSelectElement>(doc, "momo-category-filter");
+  const backupBtn = getEl<HTMLButtonElement>(doc, "momo-backup");
+  const restoreBtn = getEl<HTMLButtonElement>(doc, "momo-restore");
+  const glossarySummaryEl = getEl<HTMLElement>(doc, "momo-glossary-summary");
+  const glossaryPathEl = getEl<HTMLElement>(doc, "momo-glossary-path");
+  const glossarySearchInput = getEl<HTMLInputElement>(doc, "momo-glossary-search");
+  const glossaryRefreshBtn = getEl<HTMLButtonElement>(doc, "momo-glossary-refresh");
+  const exportMdBtn = getEl<HTMLButtonElement>(doc, "momo-export-md");
+  const exportAnkiBtn = getEl<HTMLButtonElement>(doc, "momo-export-anki");
+  const exportCsvBtn = getEl<HTMLButtonElement>(doc, "momo-export-csv");
+  const glossaryClearBtn = getEl<HTMLButtonElement>(doc, "momo-glossary-clear");
+  const glossaryStatusBanner = getEl<HTMLDivElement>(doc, "momo-glossary-status");
+  const glossaryListEl = getEl<HTMLDivElement>(doc, "momo-glossary-list");
+
+  const createHtml = <K extends keyof HTMLElementTagNameMap>(tag: K): HTMLElementTagNameMap[K] =>
+    doc.createElementNS("http://www.w3.org/1999/xhtml", tag) as HTMLElementTagNameMap[K];
+
+  const accentSelect = getEl<HTMLSelectElement>(doc, "momo-speech-accent");
+  if (accentSelect) {
+    accentSelect.value = config.speechAccent;
+    accentSelect.addEventListener("change", () => {
+      setPref("speechAccent", accentSelect.value === "en-GB" ? "en-GB" : "en-US", zotero);
+    });
+  }
+  for (const [id, key] of [["momo-auto-speak", "autoSpeak"], ["momo-popup-expanded", "popupExpanded"]] as const) {
+    const checkbox = getEl<HTMLInputElement>(doc, id);
+    if (!checkbox) continue;
+    checkbox.checked = config[key];
+    checkbox.addEventListener("change", () => setPref(key, checkbox.checked, zotero));
+  }
+  for (const [id, key] of [["momo-popup-font", "popupFontSize"], ["momo-popup-width", "popupWidth"]] as const) {
+    const input = getEl<HTMLInputElement>(doc, id);
+    if (!input) continue;
+    input.value = String(config[key]);
+    input.addEventListener("change", () => {
+      if (Number.isFinite(input.valueAsNumber)) {
+        const next = Math.max(Number(input.min), Math.min(Number(input.max), Math.round(input.valueAsNumber)));
+        setPref(key, next, zotero);
+      }
+      input.value = String(getConfig(zotero)[key]);
+    });
+  }
+
   // Populate initial values
   if (tokenInput) tokenInput.value = config.maimemoToken;
   if (autoAddCheck) autoAddCheck.checked = config.autoAdd;
+  if (autoSaveGlossaryCheck) autoSaveGlossaryCheck.checked = config.autoSaveGlossary;
   if (lemmatizeCheck) lemmatizeCheck.checked = config.enableLemmatize;
   if (verifyVocabCheck) verifyVocabCheck.checked = config.verifyInVocab;
   if (appendModeSelect) appendModeSelect.value = config.appendMode;
@@ -306,6 +457,7 @@ function initPreferences(win: PrefWindow): void {
   });
   openaiApiKeyInput?.addEventListener("input", () => {
     setPref("openaiApiKey", openaiApiKeyInput.value.trim(), zotero);
+    getRuntimeServices(zotero).translator?.clearCache();
   });
   openaiModelInput?.addEventListener("input", () => {
     setPref("openaiModel", openaiModelInput.value.trim(), zotero);
@@ -313,10 +465,309 @@ function initPreferences(win: PrefWindow): void {
   });
   deeplApiKeyInput?.addEventListener("input", () => {
     setPref("deeplApiKey", deeplApiKeyInput.value.trim(), zotero);
+    getRuntimeServices(zotero).translator?.clearCache();
   });
   deeplFreeCheck?.addEventListener("change", () => {
     setPref("deeplUseFreeEndpoint", deeplFreeCheck.checked, zotero);
   });
+
+  // Local glossary bindings
+  autoSaveGlossaryCheck?.addEventListener("change", () => {
+    setPref("autoSaveGlossary", autoSaveGlossaryCheck.checked, zotero);
+  });
+
+  let cachedGlossaryEntries: GlossaryEntry[] = [];
+
+  const renderGlossaryList = () => {
+    const keyword = (glossarySearchInput?.value ?? "").trim().toLowerCase();
+    let category = categoryFilter?.value || "";
+    if (categoryFilter) {
+      const choices = new Set(cachedGlossaryEntries.flatMap(e => e.category ? [e.category] : []));
+      categoryFilter.textContent = "";
+      for (const name of ["", ...[...choices].sort((a, b) => a.localeCompare(b))]) {
+        const option = createOption();
+        option.textContent = name || "全部分类";
+        option.value = name;
+        categoryFilter.appendChild(option);
+      }
+      if (!choices.has(category)) category = "";
+      categoryFilter.value = category;
+    }
+    const filtered = cachedGlossaryEntries.filter(entry =>
+      (!category || entry.category === category) &&
+      (!keyword || [entry.term, entry.definition, entry.sourceTitle, entry.example, entry.category, entry.note]
+        .some(value => value?.toLowerCase().includes(keyword))),
+    );
+    if (glossarySummaryEl) {
+      glossarySummaryEl.textContent = keyword || category
+        ? `共 ${cachedGlossaryEntries.length} 条专业术语，当前筛选显示 ${filtered.length} 条。`
+        : `当前共收录 ${cachedGlossaryEntries.length} 条专业术语。`;
+    }
+
+    if (!glossaryListEl) return;
+    glossaryListEl.textContent = "";
+
+    if (filtered.length === 0) {
+      const empty = createHtml("div");
+      empty.className = "momo-glossary-empty";
+      empty.textContent = cachedGlossaryEntries.length === 0
+        ? "暂无术语。选中单词或短语，点击「+ 存术语本」即可收藏。"
+        : "没有匹配筛选条件的术语。";
+      glossaryListEl.appendChild(empty);
+      return;
+    }
+
+    for (const entry of filtered) {
+      const card = createHtml("div");
+      card.className = "momo-glossary-item";
+
+      const head = createHtml("div");
+      head.className = "momo-glossary-item-head";
+
+      const left = createHtml("div");
+      const termSpan = createHtml("span");
+      termSpan.className = "momo-glossary-term";
+      termSpan.textContent = entry.term;
+      left.appendChild(termSpan);
+
+      if (entry.phonetic) {
+        const meta = createHtml("span");
+        meta.className = "momo-glossary-meta";
+        meta.textContent = entry.phonetic;
+        left.appendChild(meta);
+      }
+
+      if (entry.category) {
+        const badge = createHtml("span");
+        badge.className = "momo-glossary-category";
+        badge.textContent = entry.category;
+        left.appendChild(badge);
+      }
+      const editBtn = createHtml("button");
+      editBtn.type = "button";
+      editBtn.className = "momo-pref-btn momo-glossary-edit";
+      editBtn.textContent = "编辑";
+      const delBtn = createHtml("button");
+      delBtn.type = "button";
+      delBtn.className = "momo-pref-btn momo-glossary-del";
+      delBtn.textContent = "删除";
+      delBtn.addEventListener("click", async () => {
+        const { glossary } = getRuntimeServices(zotero);
+        if (!glossary) return;
+        delBtn.disabled = true;
+        try {
+          await glossary.remove(entry.key);
+          cachedGlossaryEntries = await glossary.list();
+          renderGlossaryList();
+          setStatus(glossaryStatusBanner, `已移除术语「${entry.term}」。`, "info");
+        } catch (err) {
+          setStatus(glossaryStatusBanner, err instanceof Error ? err.message : String(err), "error");
+          delBtn.disabled = false;
+        }
+      });
+
+      head.appendChild(left);
+      head.appendChild(editBtn);
+      head.appendChild(delBtn);
+      card.appendChild(head);
+
+      const defEl = createHtml("div");
+      defEl.className = "momo-glossary-def";
+      defEl.textContent = entry.definition || "（暂无释义）";
+      card.appendChild(defEl);
+
+      if (entry.example || entry.sourceTitle) {
+        const sub = createHtml("div");
+        sub.className = "momo-glossary-sub";
+        const parts: string[] = [];
+        if (entry.example) parts.push(`例句：${entry.example}`);
+        if (entry.sourceTitle) parts.push(`来源：《${entry.sourceTitle}》`);
+        sub.textContent = parts.join(" · ");
+        card.appendChild(sub);
+      }
+
+      if (entry.note) {
+        const notes = createHtml("div");
+        notes.className = "momo-glossary-note";
+        notes.textContent = "备注：" + entry.note;
+        card.appendChild(notes);
+      }
+
+      editBtn.addEventListener("click", () => {
+        editBtn.disabled = delBtn.disabled = true;
+        const editor = createHtml("div");
+        editor.className = "momo-glossary-editor";
+        const field = (label: string, key: "definition" | "category" | "note") => {
+          const wrapper = createHtml("label");
+          wrapper.textContent = label;
+          const input = createHtml(key === "category" ? "input" : "textarea");
+          input.className = "momo-pref-input momo-edit-" + key;
+          input.value = entry[key] || "";
+          wrapper.appendChild(input);
+          editor.appendChild(wrapper);
+          return input;
+        };
+        const definition = field("中文释义", "definition");
+        const category = field("分类", "category");
+        const note = field("个人备注", "note");
+        const controls = createHtml("div");
+        controls.className = "momo-pref-control-group";
+        const save = createHtml("button");
+        save.type = "button";
+        save.className = "momo-pref-btn momo-pref-btn-primary momo-edit-save";
+        save.textContent = "保存修改";
+        const cancel = createHtml("button");
+        cancel.type = "button";
+        cancel.className = "momo-pref-btn";
+        cancel.textContent = "取消";
+        cancel.addEventListener("click", () => {
+          editor.remove();
+          editBtn.disabled = delBtn.disabled = false;
+        });
+        save.addEventListener("click", async () => {
+          const { glossary } = getRuntimeServices(zotero);
+          if (!glossary) return;
+          save.disabled = cancel.disabled = true;
+          try {
+            await glossary.edit(entry.key, {
+              definition: definition.value, category: category.value, note: note.value,
+            });
+            cachedGlossaryEntries = await glossary.list();
+            renderGlossaryList();
+            setStatus(glossaryStatusBanner, "已更新「" + entry.term + "」。", "success");
+          } catch (err) {
+            setStatus(glossaryStatusBanner, err instanceof Error ? err.message : String(err), "error");
+            save.disabled = cancel.disabled = false;
+          }
+        });
+        controls.appendChild(save);
+        controls.appendChild(cancel);
+        editor.appendChild(controls);
+        card.appendChild(editor);
+        definition.focus?.();
+      });
+      glossaryListEl.appendChild(card);
+    }
+  };
+
+  const loadGlossary = async () => {
+    const { glossary } = getRuntimeServices(zotero);
+    if (!glossary) {
+      if (glossarySummaryEl) glossarySummaryEl.textContent = "本地术语本服务尚未就绪。";
+      return;
+    }
+    const path = glossary.getStoragePath();
+    if (glossaryPathEl && glossary.temporary) {
+      glossaryPathEl.textContent = "当前仅临时保存在内存，退出前请备份 JSON 文件。";
+      glossaryPathEl.hidden = false;
+      glossaryPathEl.className = "momo-pref-status is-error";
+    } else if (glossaryPathEl && path) {
+      glossaryPathEl.textContent = `本地存储路径：${path}`;
+      glossaryPathEl.hidden = false;
+    }
+    try {
+      cachedGlossaryEntries = await glossary.list();
+      renderGlossaryList();
+      if (glossaryStatusBanner) glossaryStatusBanner.hidden = true;
+    } catch (err) {
+      if (glossarySummaryEl) glossarySummaryEl.textContent = "术语本读取失败，已保护原文件。";
+      setStatus(glossaryStatusBanner, err instanceof Error ? err.message : String(err), "error");
+    }
+  };
+
+  categoryFilter?.addEventListener("change", renderGlossaryList);
+  glossarySearchInput?.addEventListener("input", () => {
+    renderGlossaryList();
+  });
+
+  glossaryRefreshBtn?.addEventListener("click", () => {
+    void loadGlossary();
+  });
+
+  const bindExportButton = (
+    btn: HTMLButtonElement | null,
+    format: GlossaryExportFormat | "backup",
+    label: string,
+  ) => {
+    btn?.addEventListener("click", async () => {
+      const { glossary } = getRuntimeServices(zotero);
+      if (!glossary) {
+        setStatus(glossaryStatusBanner, "本地术语本服务尚未就绪。", "error");
+        return;
+      }
+      btn.disabled = true;
+      try {
+        const entries = await glossary.list();
+        if (entries.length === 0) {
+          setStatus(glossaryStatusBanner, "术语本为空，暂无可导出的词条。", "info");
+          return;
+        }
+        const res = await exportGlossaryFile(win, zotero, format, entries);
+        if (res.saved) {
+          setStatus(
+            glossaryStatusBanner,
+            `已导出 ${entries.length} 条术语为 ${label}：${res.path}`,
+            "success",
+          );
+        }
+      } catch (err) {
+        setStatus(glossaryStatusBanner, err instanceof Error ? err.message : String(err), "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  };
+
+  bindExportButton(exportMdBtn, "markdown", "Markdown");
+  bindExportButton(exportAnkiBtn, "anki_tsv", "Anki TSV");
+  bindExportButton(exportCsvBtn, "csv", "CSV");
+
+  bindExportButton(backupBtn, "backup", "JSON 备份");
+  restoreBtn?.addEventListener("click", async () => {
+    const { glossary } = getRuntimeServices(zotero);
+    if (!glossary) return;
+    restoreBtn.disabled = true;
+    try {
+      const raw = await pickBackup(win);
+      if (raw === null) return;
+      const count = parseGlossary(raw).length;
+      if (!win.confirm(`合并备份中的 ${count} 条术语？同名词条会保留现有内容。`)) return;
+      const { added, skipped } = await glossary.importBackup(raw);
+      cachedGlossaryEntries = await glossary.list();
+      renderGlossaryList();
+      setStatus(glossaryStatusBanner, `已导入 ${added} 条术语，跳过 ${skipped} 条重复记录。`, "success");
+    } catch (err) {
+      setStatus(glossaryStatusBanner, err instanceof Error ? err.message : String(err), "error");
+    } finally {
+      restoreBtn.disabled = false;
+    }
+  });
+
+  glossaryClearBtn?.addEventListener("click", async () => {
+    const { glossary } = getRuntimeServices(zotero);
+    if (!glossary) return;
+    const expectedCount = cachedGlossaryEntries.length;
+    if (expectedCount === 0) {
+      setStatus(glossaryStatusBanner, "术语本已经是空的。", "info");
+      return;
+    }
+    if (!win.confirm(`确定清空全部 ${expectedCount} 条本地专业术语吗？这会移除所有分类中的词条。`)) {
+      return;
+    }
+    glossaryClearBtn.disabled = true;
+    try {
+      await glossary.clear(expectedCount);
+      cachedGlossaryEntries = [];
+      renderGlossaryList();
+      setStatus(glossaryStatusBanner, "已清空本地专业术语本。", "success");
+    } catch (err) {
+      setStatus(glossaryStatusBanner, err instanceof Error ? err.message : String(err), "error");
+    } finally {
+      glossaryClearBtn.disabled = false;
+    }
+  });
+
+  void loadGlossary();
 }
 
 // Zotero loads scripts in a sandbox before inserting the pane and dispatching a non-bubbling load.

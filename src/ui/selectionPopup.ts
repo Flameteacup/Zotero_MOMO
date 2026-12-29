@@ -1,3 +1,4 @@
+import { formatDefinitionFromTranslation } from "../core/glossaryExport";
 import { classifySelection } from "../core/lemmatizer";
 import type {
   ReaderPopupEvent,
@@ -6,213 +7,48 @@ import type {
   WordSyncState,
   ZoteroLike,
 } from "../core/types";
+import type { GlossaryService } from "../services/glossary";
 import type { MaiMemoManager } from "../services/maimemo";
 import type { TranslatorService } from "../services/translator";
 import { getConfig } from "../utils/prefs";
+import { POPUP_CSS } from "./popupStyles";
+import { attachPopupControls, playPronunciation } from "./popupControls";
 
 const STYLE_ID = "momo-translate-popup-style";
 
-const POPUP_CSS = `
-.momo-popup-card {
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  padding: 2px 1px 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  font-size: 12px;
-  line-height: 1.48;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  user-select: text;
+function extractSourceTitle(zotero: ZoteroLike, reader: unknown): string | undefined {
+  try {
+    const itemID = (reader as { itemID?: number } | null | undefined)?.itemID;
+    if (typeof itemID !== "number" || !zotero.Items?.get) return undefined;
+    const item = zotero.Items.get(itemID);
+    if (!item) return undefined;
+    if (item.isAttachment?.() && typeof item.parentID === "number") {
+      const parent = zotero.Items.get(item.parentID);
+      const parentTitle = parent && parent.getField ? parent.getField("title") : "";
+      if (typeof parentTitle === "string" && parentTitle.trim()) {
+        return parentTitle.trim();
+      }
+    }
+    const title = item.getField ? item.getField("title") : "";
+    return typeof title === "string" && title.trim() ? title.trim() : undefined;
+  } catch {
+    return undefined;
+  }
 }
-.momo-popup-card [hidden],
-.momo-popup-phonetic:empty {
-  display: none !important;
-}
-.momo-popup-header {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 6px;
-}
-.momo-popup-word {
-  font-size: 14px;
-  font-weight: 700;
-  word-break: break-word;
-}
-.momo-popup-phonetic {
-  font-size: 11px;
-}
-.momo-popup-lemma:not([hidden]) {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 10.5px;
-  padding: 1px 6px;
-  border-radius: 5px;
-  border: 1px solid rgba(5, 150, 105, 0.35);
-  background: rgba(16, 185, 129, 0.1);
-  color: #047857;
-  width: fit-content;
-  max-width: 100%;
-  box-sizing: border-box;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.momo-popup-lemma.is-clickable {
-  cursor: pointer;
-}
-.momo-popup-lemma.is-clickable:hover {
-  background: rgba(16, 185, 129, 0.18);
-}
-.momo-popup-action {
-  flex-shrink: 0;
-  padding: 3px 8px;
-  border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  background: #f8fafc;
-  color: #334155;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  line-height: 1.4;
-}
-.momo-popup-action:disabled {
-  cursor: default;
-  opacity: 0.78;
-}
-.momo-popup-action.is-primary {
-  background: #059669;
-  border-color: #047857;
-  color: #ffffff;
-}
-.momo-popup-action.is-primary:hover:not(:disabled) {
-  background: #047857;
-}
-.momo-popup-action.is-done {
-  background: rgba(16, 185, 129, 0.14);
-  border-color: rgba(16, 185, 129, 0.4);
-  color: #047857;
-}
-.momo-popup-action.is-warn {
-  background: rgba(245, 158, 11, 0.14);
-  border-color: rgba(245, 158, 11, 0.45);
-  color: #b45309;
-}
-.momo-popup-action.is-error {
-  background: rgba(239, 68, 68, 0.12);
-  border-color: rgba(239, 68, 68, 0.4);
-  color: #b91c1c;
-}
-.momo-popup-body {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  max-height: 180px;
-  overflow-y: auto;
-  word-break: break-word;
-}
-.momo-popup-meaning {
-  display: flex;
-  gap: 5px;
-  align-items: baseline;
-}
-.momo-popup-pos {
-  font-style: italic;
-  font-weight: 600;
-  color: #059669;
-  font-size: 11px;
-  flex-shrink: 0;
-}
-.momo-popup-trans-text {
-  white-space: pre-wrap;
-}
-.momo-popup-example {
-  margin-top: 2px;
-  padding-top: 4px;
-  border-top: 1px dashed rgba(100, 116, 139, 0.25);
-  font-size: 11px;
-}
-.momo-popup-muted {
-  font-size: 11.5px;
-}
-.momo-popup-err {
-  color: #b91c1c;
-  font-size: 11.5px;
-}
-.momo-popup-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 2px 6px;
-  padding-top: 4px;
-  border-top: 1px solid rgba(100, 116, 139, 0.16);
-  font-size: 10.5px;
-}
-.momo-popup-footer-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.momo-popup-link {
-  background: none;
-  border: none;
-  padding: 0;
-  color: #059669;
-  font-size: 10.5px;
-  cursor: pointer;
-  text-decoration: underline;
-}
-
-.momo-popup-card,
-.momo-popup-word,
-.momo-popup-trans-text,
-.momo-popup-example {
-  color: var(--fill-primary, inherit);
-}
-.momo-popup-phonetic,
-.momo-popup-muted,
-.momo-popup-footer {
-  color: var(--fill-secondary, inherit);
-}
-[data-color-scheme="dark"] .momo-popup-action:not(.is-primary):not(.is-done):not(.is-warn):not(.is-error) {
-  background: rgba(148, 163, 184, 0.16);
-  border-color: rgba(148, 163, 184, 0.35);
-  color: var(--fill-primary, #e2e8f0);
-}
-[data-color-scheme="dark"] .momo-popup-action.is-done,
-[data-color-scheme="dark"] .momo-popup-lemma,
-[data-color-scheme="dark"] .momo-popup-pos,
-[data-color-scheme="dark"] .momo-popup-link {
-  color: #6ee7b7;
-}
-[data-color-scheme="dark"] .momo-popup-action.is-warn {
-  color: #fcd34d;
-}
-[data-color-scheme="dark"] .momo-popup-action.is-error,
-[data-color-scheme="dark"] .momo-popup-err {
-  color: #fca5a5;
-}
-`;
 
 export interface SelectionPopupDeps {
   zotero: ZoteroLike;
   pluginID: string;
   manager: MaiMemoManager;
   translator: TranslatorService;
+  glossary: GlossaryService;
   openPreferences: () => void;
 }
 
 export class SelectionPopupController {
   private readonly deps: SelectionPopupDeps;
   private readonly pendingChecks = new Set<Promise<void>>();
+  private readonly disposeControls = new Set<() => void>();
   private registered = false;
   private readonly boundHandler: (event: ReaderPopupEvent) => void;
 
@@ -243,6 +79,7 @@ export class SelectionPopupController {
       // Ignore if reader already tore down listeners
     }
     this.registered = false;
+    for (const dispose of this.disposeControls) dispose();
     await Promise.allSettled(this.pendingChecks);
   }
 
@@ -257,6 +94,12 @@ export class SelectionPopupController {
     style.textContent = POPUP_CSS;
     const target = doc.head || doc.documentElement;
     target?.appendChild(style);
+  }
+
+  private track(task: Promise<void>): void {
+    this.pendingChecks.add(task);
+    void task.catch(err => this.deps.zotero.logError?.(err))
+      .finally(() => this.pendingChecks.delete(task));
   }
 
   private handlePopup(event: ReaderPopupEvent): void {
@@ -275,333 +118,269 @@ export class SelectionPopupController {
     }
 
     this.ensureStyles(doc);
-
-    // Build card strictly using event.doc.createElement (never global document)
+    const { glossary, manager, zotero, translator } = this.deps;
+    const localOnly = selection.kind === "term";
+    const collectable = selection.kind !== "sentence";
+    const sourceTitle = extractSourceTitle(zotero, event.reader);
+    const el = <K extends keyof HTMLElementTagNameMap>(
+      tag: K, className: string, parent: HTMLElement, text = "",
+    ) => {
+      const node = doc.createElement(tag);
+      node.className = className;
+      node.textContent = text;
+      parent.appendChild(node);
+      return node;
+    };
+    const button = (parent: HTMLElement, css: string, label: string, title = label) => {
+      const node = el("button", css, parent, label);
+      node.type = "button";
+      node.title = title;
+      return node;
+    };
     const card = doc.createElement("div");
     card.className = "momo-popup-card";
-
-    // Header
-    const header = doc.createElement("div");
-    header.className = "momo-popup-header";
-
-    const wordEl = doc.createElement("span");
-    wordEl.className = "momo-popup-word";
-    wordEl.textContent =
-      selection.kind === "sentence" && selection.cleaned.length > 56
-        ? `${selection.cleaned.slice(0, 56)}…`
-        : selection.cleaned;
-
-    const phoneticEl = doc.createElement("span");
-    phoneticEl.className = "momo-popup-phonetic";
-
-    const lemmaBadge = doc.createElement("button");
-    lemmaBadge.type = "button";
-    lemmaBadge.className = "momo-popup-lemma";
-    lemmaBadge.hidden = true;
-
-    const actionBtn = doc.createElement("button");
-    actionBtn.type = "button";
-    actionBtn.className = "momo-popup-action";
-    actionBtn.disabled = true;
-
-    header.appendChild(wordEl);
-    if (selection.kind === "word" || selection.kind === "phrase") {
-      header.appendChild(actionBtn);
+    const header = el("div", "momo-popup-header", card);
+    const text = selection.cleaned;
+    el("span", "momo-popup-word", header, text.length > 90 ? text.slice(0, 90) + "…" : text).title = text;
+    const pronounce = button(header, "momo-popup-play", "美音", "朗读英语 · Alt+Shift+P");
+    const accent = button(header, "momo-popup-accent", "⇄", "切换本次美音或英音");
+    pronounce.hidden = accent.hidden = !collectable;
+    const pin = button(header, "momo-popup-pin", "固定", "将卡片固定在阅读器右上方");
+    const phonetic = el("div", "momo-popup-phonetic", card);
+    const body = el("div", "momo-popup-body", card);
+    const more = button(card, "momo-popup-more", "展开更多释义和例句");
+    more.hidden = true;
+    const lemma = button(card, "momo-popup-lemma", "", "切换写入墨墨的词形");
+    lemma.hidden = true;
+    const actions = el("div", "momo-popup-actions", card);
+    actions.hidden = !collectable;
+    const cloud = button(actions, "momo-popup-action", "", "加入墨墨 · Alt+Shift+M");
+    cloud.hidden = !collectable || localOnly;
+    cloud.disabled = true;
+    const local = button(actions, "momo-popup-local is-local", "检查术语本…", "本地收藏 · Alt+Shift+G");
+    local.hidden = !collectable;
+    local.disabled = true;
+    const cloudStatus = el("div", "momo-popup-status", card);
+    const localStatus = el("div", "momo-popup-status", card);
+    const status = el("div", "momo-popup-status", card);
+    for (const node of [cloudStatus, localStatus, status]) node.setAttribute("role", "status");
+    const footer = el("div", "momo-popup-footer", card);
+    const engine = el("select", "momo-popup-select", footer);
+    engine.title = "仅切换本次翻译引擎";
+    for (const [key, label] of [["free", "免费词典"], ["openai", "OpenAI 兼容"], ["deepl", "DeepL"]]) {
+      const option = el("option", "", engine, label);
+      option.value = key;
     }
-
-    // Body
-    const body = doc.createElement("div");
-    body.className = "momo-popup-body";
-    const loadingEl = doc.createElement("div");
-    loadingEl.className = "momo-popup-muted";
-    loadingEl.textContent = "翻译查询中...";
-    body.appendChild(loadingEl);
-
-    // Footer
-    const footer = doc.createElement("div");
-    footer.className = "momo-popup-footer";
-
-    const footerLeft = doc.createElement("span");
-    footerLeft.textContent = config.notepadTitle
-      ? `词本：${config.notepadTitle}`
-      : "未选择目标云词本";
-
-    const footerRight = doc.createElement("div");
-    footerRight.className = "momo-popup-footer-right";
-
-    const engineEl = doc.createElement("span");
-    const retryBtn = doc.createElement("button");
-    retryBtn.type = "button";
-    retryBtn.className = "momo-popup-link";
-    retryBtn.textContent = "重试";
-    retryBtn.hidden = true;
-
-    footerRight.appendChild(engineEl);
-    footerRight.appendChild(retryBtn);
-    footer.appendChild(footerLeft);
-    footer.appendChild(footerRight);
-
-    card.appendChild(header);
-    card.appendChild(phoneticEl);
-    card.appendChild(lemmaBadge);
-    card.appendChild(body);
-    card.appendChild(footer);
+    engine.value = config.translateEngine;
+    const provider = el("span", "momo-popup-engine", footer);
+    const retry = button(footer, "momo-popup-retry", "重试");
+    retry.hidden = true;
+    const copies = el("div", "momo-popup-line", card);
+    el("span", "momo-popup-muted", copies, "复制");
+    const copyText = button(copies, "momo-copy-text", "原文", "复制原文");
+    const copyDef = button(copies, "momo-copy-def", "释义", "复制释义");
+    const copyBoth = button(copies, "momo-copy-both", "双语", "复制双语 · Alt+Shift+C");
+    const settings = button(footer, "momo-popup-settings", "设置");
+    settings.addEventListener("click", this.deps.openPreferences);
     event.append(card);
+    attachPopupControls(doc, card, pin, {
+      KeyP: pronounce, KeyM: cloud, KeyG: local, KeyC: copyBoth,
+    }, this.disposeControls, config);
 
-    // State for interactive word toggle (lemma vs original) and add button
-    let resolved: ResolvedWord | null = null;
-    let useOriginalForm = false;
-    let syncState: WordSyncState = "idle";
-    let syncErrorMessage = "";
-
-    const getActiveWord = (): string => {
-      if (!resolved?.eligible) return "";
-      if (useOriginalForm && resolved.originalInVocab) {
-        return resolved.original;
-      }
-      return resolved.targetWord;
+    const message = (node: HTMLElement, value: string, error = false) => {
+      node.textContent = value;
+      node.className = error ? "momo-popup-status is-error" : "momo-popup-status";
     };
+    const notify = (value: string, error = false) => message(status, value, error);
+    const detail = (err: unknown) => err instanceof Error ? err.message : String(err);
+    let voice = config.speechAccent;
+    const updateVoice = () => { pronounce.textContent = voice === "en-GB" ? "英音" : "美音"; };
+    updateVoice();
+    pronounce.addEventListener("click", () => playPronunciation(doc, text, voice, notify));
+    accent.addEventListener("click", () => {
+      voice = voice === "en-US" ? "en-GB" : "en-US";
+      updateVoice();
+      pronounce.click();
+    });
 
-    const renderActionButton = () => {
-      lemmaBadge.disabled = !resolved?.originalInVocab || syncState === "checking" || syncState === "adding";
-      actionBtn.title = "";
-      actionBtn.className = "momo-popup-action";
-      switch (syncState) {
-        case "unconfigured":
-          actionBtn.textContent = "去配置墨墨";
-          actionBtn.disabled = false;
-          actionBtn.classList.add("is-warn");
-          break;
-        case "checking":
-          actionBtn.textContent = "检测墨墨中...";
-          actionBtn.disabled = true;
-          break;
-        case "not_in_vocab":
-          actionBtn.textContent = "词库未收录";
-          actionBtn.disabled = true;
-          break;
-        case "already_in_notepad":
-          actionBtn.textContent = "✓ 已在生词本";
-          actionBtn.disabled = true;
-          actionBtn.classList.add("is-done");
-          break;
-        case "ready":
-          actionBtn.textContent = "+ 加入墨墨";
-          actionBtn.disabled = false;
-          actionBtn.classList.add("is-primary");
-          break;
-        case "adding":
-          actionBtn.textContent = "写入中...";
-          actionBtn.disabled = true;
-          break;
-        case "added":
-          actionBtn.textContent = "✓ 已加入墨墨";
-          actionBtn.disabled = true;
-          actionBtn.classList.add("is-done");
-          break;
-        case "auto_added":
-          actionBtn.textContent = "✓ 已自动加入";
-          actionBtn.disabled = true;
-          actionBtn.classList.add("is-done");
-          break;
-        case "check_error":
-        case "error":
-          actionBtn.textContent = syncState === "check_error" ? "重新检测" : "重试写入";
-          actionBtn.title = syncErrorMessage;
-          actionBtn.disabled = false;
-          actionBtn.classList.add("is-error");
-          break;
-        default:
-          actionBtn.textContent = "";
-          actionBtn.disabled = true;
-      }
-    };
-
-    const renderLemmaBadge = () => {
-      if (!resolved || !resolved.eligible || !resolved.isLemmatized) {
-        lemmaBadge.hidden = true;
-        return;
-      }
-      lemmaBadge.hidden = false;
-      const active = getActiveWord();
-      if (resolved.originalInVocab) {
-        lemmaBadge.classList.add("is-clickable");
-        lemmaBadge.disabled = false;
-        if (useOriginalForm) {
-          lemmaBadge.textContent = `当前写入原文: ${active} (点击切回原形 ${resolved.targetWord})`;
+    let translation: TranslationResult | null = null;
+    const copy = async (mode: "text" | "definition" | "both") => {
+      const def = formatDefinitionFromTranslation(translation);
+      const value = mode === "text" ? text : mode === "definition" ? def : text + "\n" + def;
+      try {
+        if (zotero.Utilities.Internal.copyTextToClipboard) {
+          zotero.Utilities.Internal.copyTextToClipboard(value);
         } else {
-          lemmaBadge.textContent = `原形: ${resolved.targetWord} ← ${resolved.original} (点击切换)`;
+          const clipboard = doc.defaultView?.navigator.clipboard;
+          if (!clipboard) throw new Error("剪贴板不可用");
+          await clipboard.writeText(value);
         }
-      } else {
-        lemmaBadge.classList.remove("is-clickable");
-        lemmaBadge.disabled = true;
-        lemmaBadge.textContent = `原形: ${resolved.targetWord} ← ${resolved.original}`;
-      }
-    };
-
-    const performAddWord = async (isAuto: boolean) => {
-      const targetWord = getActiveWord();
-      if (!targetWord) return;
-      syncState = "adding";
-      syncErrorMessage = "";
-      renderActionButton();
-      try {
-        const res = await this.deps.manager.addWordToNotepad(
-          config.maimemoToken,
-          config.notepadId,
-          targetWord,
-          config.appendMode,
-          undefined,
-          { batchDelayMs: isAuto ? 1500 : 150 },
-        );
-        if (res.alreadyExisted) {
-          syncState = "already_in_notepad";
-        } else {
-          syncState = isAuto ? "auto_added" : "added";
-        }
-        renderActionButton();
-        footerLeft.textContent = config.notepadTitle
-          ? `词本：${config.notepadTitle} (${res.totalWords} 词)`
-          : `已同步 (${res.totalWords} 词)`;
+        notify("已复制" + (mode === "text" ? "原文" : mode === "definition" ? "释义" : "双语内容"));
       } catch (err) {
-        syncState = "error";
-        syncErrorMessage = err instanceof Error ? err.message : String(err);
-        renderActionButton();
-        footerLeft.textContent = syncErrorMessage;
+        notify("复制失败，" + detail(err), true);
       }
     };
+    copyText.addEventListener("click", () => void copy("text"));
+    copyDef.addEventListener("click", () => void copy("definition"));
+    copyBoth.addEventListener("click", () => void copy("both"));
 
-    lemmaBadge.addEventListener("click", () => {
-      if (!this.registered || lemmaBadge.disabled || !resolved?.originalInVocab) return;
-      useOriginalForm = !useOriginalForm;
-      renderLemmaBadge();
-      checkWord(false);
-    });
-
-    actionBtn.addEventListener("click", () => {
-      if (!this.registered) return;
-      if (syncState === "unconfigured") {
-        this.deps.openPreferences();
-      } else if (syncState === "check_error") {
-        checkWord(config.autoAdd && !useOriginalForm);
-      } else if (syncState === "ready" || syncState === "error") {
-        void performAddWord(false);
-      }
-    });
-
-    const renderTranslationSuccess = (result: TranslationResult) => {
+    let expanded = config.popupExpanded;
+    const renderTranslation = (result: TranslationResult) => {
       body.textContent = "";
-      retryBtn.hidden = true;
-      engineEl.textContent = result.engine;
-      if (result.phonetic) {
-        phoneticEl.textContent = result.phonetic;
+      phonetic.textContent = result.phonetic || "";
+      provider.textContent = result.engine;
+      const meanings = expanded ? result.meanings : result.meanings.slice(0, 2);
+      for (const meaning of meanings) {
+        const row = el("div", "momo-popup-meaning", body);
+        if (meaning.partOfSpeech) el("span", "momo-popup-pos", row, meaning.partOfSpeech + " ");
+        el("span", "", row, meaning.definition);
       }
-
-      if (result.meanings.length > 0) {
-        for (const m of result.meanings) {
-          const row = doc.createElement("div");
-          row.className = "momo-popup-meaning";
-          if (m.partOfSpeech) {
-            const pos = doc.createElement("span");
-            pos.className = "momo-popup-pos";
-            pos.textContent = m.partOfSpeech;
-            row.appendChild(pos);
-          }
-          const def = doc.createElement("span");
-          def.textContent = m.definition;
-          row.appendChild(def);
-          body.appendChild(row);
+      if (result.translatedText) el("div", "momo-popup-translation", body, result.translatedText);
+      if (expanded && result.example) el("div", "momo-popup-example", body, result.example);
+      more.hidden = !result.example && result.meanings.length <= 2;
+      more.textContent = expanded ? "收起" : "展开更多释义和例句";
+      more.setAttribute("aria-expanded", String(expanded));
+      copyDef.disabled = copyBoth.disabled = !formatDefinitionFromTranslation(result);
+    };
+    more.addEventListener("click", () => {
+      expanded = !expanded;
+      if (translation) renderTranslation(translation);
+    });
+    let requestID = 0;
+    const translate = async () => {
+      const id = ++requestID;
+      translation = null;
+      provider.textContent = phonetic.textContent = "";
+      more.hidden = retry.hidden = true;
+      copyDef.disabled = copyBoth.disabled = true;
+      body.textContent = "查询中…";
+      const translateEngine = engine.value === "openai" || engine.value === "deepl" ? engine.value : "free";
+      try {
+        const result = await translator.translate(text, selection.kind, { ...config, translateEngine });
+        if (id === requestID) {
+          translation = result;
+          renderTranslation(result);
         }
-      }
-
-      if (result.translatedText) {
-        const trans = doc.createElement("div");
-        trans.className = "momo-popup-trans-text";
-        trans.textContent = result.translatedText;
-        body.appendChild(trans);
-      }
-
-      if (result.example) {
-        const ex = doc.createElement("div");
-        ex.className = "momo-popup-example";
-        ex.textContent = result.example;
-        body.appendChild(ex);
-      }
-    };
-
-    const renderTranslationError = (err: unknown) => {
-      body.textContent = "";
-      const errEl = doc.createElement("div");
-      errEl.className = "momo-popup-err";
-      errEl.textContent = err instanceof Error ? err.message : String(err);
-      body.appendChild(errEl);
-      retryBtn.hidden = false;
-    };
-
-    const runTranslation = async () => {
-      try {
-        const res = await this.deps.translator.translate(selection.cleaned, selection.kind, config);
-        renderTranslationSuccess(res);
+        return result;
       } catch (err) {
-        renderTranslationError(err);
+        if (id === requestID) {
+          body.textContent = "";
+          el("div", "is-error", body, detail(err));
+          retry.hidden = false;
+        }
+        return null;
       }
     };
+    let lookup = translate();
+    const reload = () => { lookup = translate(); };
+    engine.addEventListener("change", reload);
+    retry.addEventListener("click", reload);
+    if (!collectable) return;
+    if (config.autoSpeak) playPronunciation(doc, text, voice, notify);
 
-    retryBtn.addEventListener("click", () => {
-      body.textContent = "";
-      const reloadEl = doc.createElement("div");
-      reloadEl.className = "momo-popup-muted";
-      reloadEl.textContent = "正在重试...";
-      body.appendChild(reloadEl);
-      retryBtn.hidden = true;
-      void runTranslation();
+    // Local collection remains usable regardless of cloud credentials or availability.
+    const temporary = glossary.temporary ? "仅临时保存在内存，退出前请导出备份。" : "";
+    const showLocal = (label: string, disabled: boolean, error = "") => {
+      local.textContent = label;
+      local.disabled = disabled;
+      message(localStatus, error || temporary, !!(error || temporary));
+    };
+    const localReady = glossary.has(text).then(found => {
+      showLocal(found ? "✓ 已在术语本" : "+ 存术语本", found);
+      return !found;
+    }).catch(err => {
+      showLocal("重试保存", false, detail(err));
+      return false;
     });
-
-    const runMaiMemoCheck = async (autoAdd: boolean) => {
-      if (selection.kind !== "word" && selection.kind !== "phrase") return;
-      if (!config.maimemoToken.trim() || !config.notepadId.trim()) {
-        syncState = "unconfigured";
-        renderActionButton();
-        return;
-      }
-
-      syncState = "checking";
-      footerLeft.textContent = config.notepadTitle ? `词本：${config.notepadTitle}` : config.notepadId;
-      renderActionButton();
+    const saveLocal = async (automatic: boolean) => {
+      if (local.disabled) return;
+      showLocal("保存中…", true);
       try {
-        resolved ??= await this.deps.manager.resolveWord(config.maimemoToken, selection, {
-          enableLemmatize: config.enableLemmatize,
-          verifyInVocab: config.verifyInVocab,
+        const tr = translation ?? await lookup;
+        const saved = await glossary.upsert({
+          term: text, phonetic: tr?.phonetic, definition: formatDefinitionFromTranslation(tr),
+          example: tr?.example, engine: tr?.engine, sourceTitle,
         });
-        if (!resolved.eligible) {
-          syncState = "not_in_vocab";
-        } else {
-          const exists = await this.deps.manager.isWordInNotepad(
-            config.maimemoToken, config.notepadId, getActiveWord(),
-          );
-          if (!exists && autoAdd) {
-            void performAddWord(true);
-          } else {
-            syncState = exists ? "already_in_notepad" : "ready";
-          }
-        }
+        showLocal(saved.alreadyExisted ? "✓ 已在术语本" : automatic ? "✓ 已自动存术语本" : "✓ 已存术语本", true);
+        if (!tr) message(localStatus, "已保存词条，稍后可在设置中补充释义。" + temporary);
       } catch (err) {
-        syncState = "check_error";
-        syncErrorMessage = err instanceof Error ? err.message : String(err);
-        footerLeft.textContent = syncErrorMessage;
+        showLocal("重试保存", false, detail(err));
       }
-      renderLemmaBadge();
-      renderActionButton();
     };
+    local.addEventListener("click", () => {
+      if (this.registered) this.track(saveLocal(false));
+    });
+    if (localOnly) return;
 
-    const checkWord = (autoAdd: boolean) => {
-      const check = runMaiMemoCheck(autoAdd);
-      if (autoAdd) this.pendingChecks.add(check);
-      void check.catch((err) => this.deps.zotero.logError?.(err))
-        .finally(() => this.pendingChecks.delete(check));
+    let resolved: ResolvedWord | undefined;
+    let original = false;
+    let state: WordSyncState = "idle";
+    const target = () => (original ? resolved?.original : resolved?.targetWord) ?? "";
+    const setCloud = (next: WordSyncState, label: string, disabled: boolean, error = "") => {
+      state = next;
+      cloud.textContent = label;
+      cloud.disabled = disabled;
+      cloud.className = "momo-popup-action";
+      if (error) cloud.classList.add("is-error");
+      else if (next === "ready") cloud.classList.add("is-primary");
+      else if (label.startsWith("✓")) cloud.classList.add("is-done");
+      cloud.title = error || (config.notepadTitle || "墨墨") + " · " + label + " · Alt+Shift+M";
+      message(cloudStatus, error, !!error);
+      lemma.hidden = !resolved?.eligible || !resolved.isLemmatized;
+      lemma.disabled = !resolved?.originalInVocab || next === "adding" || next === "checking";
+      if (!lemma.hidden && resolved) {
+        lemma.textContent = `写入${original ? "原文" : "原形"} · ${target()}${resolved.originalInVocab ? "  ⇄ 切换" : ""}`;
+      }
     };
-
-    void runTranslation();
-    checkWord(config.autoAdd);
+    const addWord = async (auto: boolean) => {
+      if (!resolved?.eligible || !target()) return;
+      setCloud("adding", "写入中…", true);
+      try {
+        const res = await manager.addWordToNotepad(config.maimemoToken, config.notepadId,
+          target(), config.appendMode, undefined, { batchDelayMs: auto ? 1500 : 150 });
+        if (res.alreadyExisted) setCloud("already_in_notepad", "✓ 已在生词本", true);
+        else setCloud(auto ? "auto_added" : "added", auto ? "✓ 已自动加入" : "✓ 已加入墨墨", true);
+        message(cloudStatus, (config.notepadTitle || "墨墨") + ` · ${res.totalWords} 词`);
+      } catch (err) {
+        setCloud("error", "重试写入", false, detail(err));
+      }
+    };
+    const checkCloud = async (auto: boolean) => {
+      if (!config.maimemoToken.trim() || !config.notepadId.trim()) {
+        setCloud("unconfigured", "去配置墨墨", false);
+        return;
+      }
+      setCloud("checking", "检测墨墨中…", true);
+      try {
+        resolved ??= await manager.resolveWord(config.maimemoToken, selection, config);
+        if (!resolved.eligible) {
+          setCloud("not_in_vocab", "墨墨未收录", true);
+          if (config.autoSaveGlossary && await localReady) await saveLocal(true);
+          return;
+        }
+        const exists = await manager.isWordInNotepad(config.maimemoToken, config.notepadId, target());
+        if (exists) setCloud("already_in_notepad", "✓ 已在生词本", true);
+        else if (auto) void addWord(true);
+        else setCloud("ready", "+ 加入墨墨", false);
+      } catch (err) {
+        setCloud("check_error", "重新检测", false, detail(err));
+      }
+    };
+    const check = (auto: boolean) => {
+      const task = checkCloud(auto);
+      if (auto || config.autoSaveGlossary) this.track(task);
+    };
+    lemma.addEventListener("click", () => {
+      if (!this.registered || lemma.disabled || !resolved?.originalInVocab) return;
+      original = !original;
+      check(false);
+    });
+    cloud.addEventListener("click", () => {
+      if (!this.registered || cloud.disabled) return;
+      if (state === "unconfigured") this.deps.openPreferences();
+      else if (state === "check_error") check(config.autoAdd && !original);
+      else if (state === "ready" || state === "error") void addWord(false);
+    });
+    check(config.autoAdd);
   }
 }

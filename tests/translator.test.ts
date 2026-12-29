@@ -193,3 +193,21 @@ describe("TranslatorService", () => {
     expect(captured!.headers?.Authorization).toBe("DeepL-Auth-Key fake-deepl-key");
   });
 });
+
+describe("concurrent translation", () => {
+  it("shares in-flight requests, allows retries, and does not cache failures", async () => {
+    let calls = 0;
+    const service = new TranslatorService({ async request() {
+      calls++;
+      if (calls === 1) throw new Error("offline");
+      return { status: 200, text: "", json: { translations: [{ text: "声呐" }] } };
+    } });
+    const lookup = () => service.translate("sonar", "word", makeConfig({ translateEngine: "deepl", deeplApiKey: "test" }));
+    const first = await Promise.allSettled([lookup(), lookup()]);
+    expect(first.map(r => r.status)).toEqual(["rejected", "rejected"]);
+    expect(calls).toBe(1);
+    expect((await lookup()).translatedText).toBe("声呐");
+    await lookup();
+    expect(calls).toBe(2);
+  });
+});

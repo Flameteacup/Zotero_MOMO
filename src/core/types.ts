@@ -25,6 +25,12 @@ export interface PluginConfig {
   notepadId: string;
   notepadTitle: string;
   autoAdd: boolean;
+  autoSaveGlossary: boolean;
+  speechAccent: "en-US" | "en-GB";
+  autoSpeak: boolean;
+  popupExpanded: boolean;
+  popupFontSize: number;
+  popupWidth: number;
   enableLemmatize: boolean;
   verifyInVocab: boolean;
   appendMode: AppendMode;
@@ -37,7 +43,7 @@ export interface PluginConfig {
   deeplUseFreeEndpoint: boolean;
 }
 
-export type SelectionKind = "word" | "phrase" | "sentence" | "empty";
+export type SelectionKind = "word" | "phrase" | "term" | "sentence" | "empty";
 
 export interface CleanedSelection {
   raw: string;
@@ -92,6 +98,34 @@ export interface TranslationResult {
   translatedText?: string;
   example?: string;
 }
+
+export interface GlossaryEntry {
+  key: string;
+  term: string;
+  phonetic?: string;
+  definition: string;
+  example?: string;
+  engine?: string;
+  sourceTitle?: string;
+  category?: string;
+  note?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GlossaryUpsertInput {
+  term: string;
+  phonetic?: string;
+  definition: string;
+  example?: string;
+  engine?: string;
+  sourceTitle?: string;
+  category?: string;
+  note?: string;
+  now?: Date;
+}
+
+export type GlossaryExportFormat = "markdown" | "anki_tsv" | "csv";
 
 export type WordSyncState =
   | "idle"
@@ -166,7 +200,23 @@ export interface ZoteroLike {
     unregister?(paneID: string): void;
   };
   Utilities: {
-    Internal: { openPreferences(paneID?: string): void };
+    Internal: {
+      openPreferences(paneID?: string): void;
+      copyTextToClipboard?(text: string): void;
+    };
+  };
+  DataDirectory?: {
+    dir: string;
+  };
+  Items?: {
+    get(id: number): {
+      isAttachment?: () => boolean;
+      parentID?: number | false;
+      getField?: (field: string) => string;
+    } | false | undefined;
+  };
+  File?: {
+    putContentsAsync(path: string, data: string): Promise<void>;
   };
   logError?: (err: unknown) => void;
   debug?: (msg: string) => void;
@@ -174,6 +224,7 @@ export interface ZoteroLike {
     pluginID: string;
     getManager(): unknown;
     getTranslator(): unknown;
+    getGlossary(): unknown;
     openPreferences(): void;
   };
 }

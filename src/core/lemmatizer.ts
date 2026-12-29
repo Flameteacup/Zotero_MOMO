@@ -536,6 +536,14 @@ export const IRREGULAR_MAP: Readonly<Record<string, string>> = {
 
 const WORD_RE = /^[a-zA-Z]+(?:[-'][a-zA-Z]+)*$/;
 const PHRASE_WORD_RE = /^[a-zA-Z]+(?:-[a-zA-Z]+)*$/;
+// Allow scientific notation in the local glossary only. Do not treat it as
+// permission to append a formula or a long selection to the cloud notepad.
+const TERM_TOKEN = /^[a-zA-Z0-9α-ωΑ-Ω₀-₉⁰¹²³⁴-⁹]+(?:[-‐‑–/][a-zA-Z0-9α-ωΑ-Ω₀-₉⁰¹²³⁴-⁹]+)*$/;
+const COMPARABLE = new Set(
+  ("big small large long short high low fast slow deep shallow wide narrow strong weak " +
+    "great hard easy early late heavy light thick thin close far clear fine rough " +
+    "simple complex safe noisy dry hot cold young old new near tall dark bright smooth sharp").split(" "),
+);
 
 const CONSONANTS = new Set("bcdfghjklmnpqrstvwxyz".split(""));
 
@@ -563,7 +571,9 @@ export function cleanSelectedText(raw: string): string {
   if (!raw) return "";
   let s = raw
     // Repair soft hyphen / hard hyphen line breaks common in two-column PDFs
-    .replace(/([a-zA-Z])-\s*[\r\n]+\s*([a-zA-Z])/g, "$1$2")
+    .replace(/([a-zA-Z]+)-[ \t]*[\r\n]+\s*(?=[a-zA-Z])/g, (_, part: string) =>
+      /^[A-Z]+$/.test(part) || /^(?:state|well|high|low|long|short|real|two|three|time|data|non)$/i.test(part)
+        ? part + "-" : part)
     // Remove invisible soft hyphens
     .replace(/\u00ad/g, "")
     // Normalize curly apostrophes/quotes
@@ -592,7 +602,7 @@ export function cleanSelectedText(raw: string): string {
 }
 
 /**
- * Classify cleaned reader selection into word / phrase / sentence / empty.
+ * Keep longer noun phrases and scientific terms available for manual collection.
  */
 export function classifySelection(raw: string): CleanedSelection {
   const cleaned = cleanSelectedText(raw);
@@ -620,16 +630,25 @@ export function classifySelection(raw: string): CleanedSelection {
     tokens.every((t) => PHRASE_WORD_RE.test(t))
   ) {
     kind = "phrase";
+  } else if (
+    wordCount <= 8 && withoutPossessive.length <= 96 &&
+    /[a-zA-Zα-ωΑ-Ω]/.test(withoutPossessive) &&
+    tokens.every(t => TERM_TOKEN.test(t)) &&
+    !/^(?:this|that|these|those|we|they|he|she|it|the|a|an)\s/i.test(withoutPossessive) &&
+    !/\b(?:is|are|was|were|have|has|had|will|can|should|would|may|must|does|did)\b/i.test(withoutPossessive) &&
+    !/^[a-zA-Z]$/.test(withoutPossessive)
+  ) {
+    kind = "term";
   } else {
     kind = "sentence";
   }
 
   const normalized =
-    kind === "word" || kind === "phrase" ? withoutPossessive.toLowerCase() : cleaned;
+    kind !== "sentence" ? withoutPossessive.toLowerCase() : cleaned;
 
   return {
     raw,
-    cleaned: kind === "word" ? withoutPossessive : cleaned,
+    cleaned: kind === "sentence" ? cleaned : withoutPossessive,
     normalized,
     kind,
     wordCount,
@@ -653,7 +672,7 @@ export function generateLemmaCandidates(word: string): string[] {
   };
 
   // Protected base forms should stay untouched first.
-  if (PROTECTED_WORDS.has(lower)) {
+  if (PROTECTED_WORDS.has(lower) || /[A-Z].*[A-Z]/.test(word)) {
     push(lower);
     return result;
   }
@@ -669,10 +688,6 @@ export function generateLemmaCandidates(word: string): string[] {
   // Plurals & 3rd-person singular (-ies / -ves / -es / -s)
   if (lower.endsWith("ies") && lower.length > 4) {
     push(lower.slice(0, -3) + "y");
-  }
-  if (lower.endsWith("ves") && lower.length > 4) {
-    push(lower.slice(0, -3) + "f");
-    push(lower.slice(0, -3) + "fe");
   }
   if (/(?:ches|shes|xes|zes|sses|oes)$/.test(lower) && lower.length > 4) {
     push(lower.slice(0, -2));
@@ -713,27 +728,11 @@ export function generateLemmaCandidates(word: string): string[] {
     }
   }
 
-  // Comparatives / superlatives (-ier / -iest / -er / -est)
-  if (lower.endsWith("iest") && lower.length > 5) {
-    push(lower.slice(0, -4) + "y"); // easiest -> easy
-  } else if (lower.endsWith("est") && lower.length > 4) {
-    const stem = lower.slice(0, -3);
-    if (isDoubleAllowed(stem)) {
-      push(stem.slice(0, -1)); // biggest -> big
-    }
-    push(stem + "e"); // largest -> large
-    push(stem); // fastest -> fast
-  }
-
-  if (lower.endsWith("ier") && lower.length > 4) {
-    push(lower.slice(0, -3) + "y"); // easier -> easy
-  } else if (lower.endsWith("er") && lower.length > 4) {
-    const stem = lower.slice(0, -2);
-    if (isDoubleAllowed(stem)) {
-      push(stem.slice(0, -1)); // bigger -> big
-    }
-    push(stem + "e"); // larger -> large
-    push(stem); // faster -> fast
+  // A real dictionary match for "transform" doesn't make "transformer" a comparative.
+  if (/(?:er|est)$/.test(lower)) {
+    const stem = lower.replace(/(?:er|est)$/, "");
+    const forms = [stem, stem + "e", stem.replace(/i$/, "y"), stem.replace(/(.)\1$/, "$1")];
+    for (const form of forms) if (COMPARABLE.has(form)) push(form);
   }
 
   // Always include original word as fallback candidate.

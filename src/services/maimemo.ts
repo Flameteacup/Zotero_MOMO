@@ -551,7 +551,7 @@ export class MaiMemoManager {
       };
     }
 
-    if (selection.kind === "sentence") {
+    if (selection.kind === "sentence" || selection.kind === "term") {
       return {
         eligible: false,
         reason: "sentence",
@@ -566,7 +566,7 @@ export class MaiMemoManager {
     const original = selection.normalized;
     const candidates =
       options.enableLemmatize && selection.kind === "word"
-        ? generateLemmaCandidates(original)
+        ? generateLemmaCandidates(selection.cleaned)
         : [original];
 
     if (!options.verifyInVocab) {

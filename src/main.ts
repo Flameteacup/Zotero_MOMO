@@ -1,4 +1,5 @@
 import type { ZoteroLike } from "./core/types";
+import { createZoteroGlossaryStorage, GlossaryService } from "./services/glossary";
 import { ZoteroHttpClient } from "./services/http";
 import { MaiMemoClient, MaiMemoManager } from "./services/maimemo";
 import { TranslatorService } from "./services/translator";
@@ -15,6 +16,7 @@ class MomoTranslateApp {
   private prefPaneID: string | null = null;
   private manager: MaiMemoManager | null = null;
   private translator: TranslatorService | null = null;
+  private glossary: GlossaryService | null = null;
   private popupController: SelectionPopupController | null = null;
 
   private getZotero(): ZoteroLike | null {
@@ -28,6 +30,10 @@ class MomoTranslateApp {
 
   getTranslator(): TranslatorService | null {
     return this.translator;
+  }
+
+  getGlossary(): GlossaryService | null {
+    return this.glossary;
   }
 
   openPreferences(): void {
@@ -45,12 +51,14 @@ class MomoTranslateApp {
     const apiClient = new MaiMemoClient(http);
     this.manager = new MaiMemoManager(apiClient);
     this.translator = new TranslatorService(http);
+    this.glossary = new GlossaryService(createZoteroGlossaryStorage(zotero));
 
     // Expose runtime handle so preferences.js can reuse cached services
     zotero.MomoTranslate = {
       pluginID: this.pluginID,
       getManager: () => this.manager,
       getTranslator: () => this.translator,
+      getGlossary: () => this.glossary,
       openPreferences: () => this.openPreferences(),
     };
 
@@ -60,6 +68,7 @@ class MomoTranslateApp {
       pluginID: this.pluginID,
       manager: this.manager,
       translator: this.translator,
+      glossary: this.glossary,
       openPreferences: () => this.openPreferences(),
     });
     this.popupController.register();
@@ -72,7 +81,7 @@ class MomoTranslateApp {
         scripts: [`${ctx.rootURI}content/preferences.js`],
         stylesheets: [`${ctx.rootURI}content/preferences.css`],
         label: "墨墨划词生词本",
-        image: `${ctx.rootURI}content/icon.svg`,
+        image: `${ctx.rootURI}content/icon-96.png`,
       });
       this.prefPaneID = paneID;
     } catch (err) {
@@ -103,9 +112,11 @@ class MomoTranslateApp {
       }
     }
     await this.manager?.flushPendingWrites();
+    await this.glossary?.flushPendingWrites();
     this.prefPaneID = null;
     this.manager = null;
     this.translator = null;
+    this.glossary = null;
   }
 }
 

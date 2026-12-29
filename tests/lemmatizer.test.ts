@@ -119,3 +119,25 @@ describe("generateLemmaCandidates", () => {
     expect(cands[cands.length - 1]).toBe("running");
   });
 });
+
+describe("academic selections", () => {
+  it.each(["3D", "CO₂", "R²", "α-synuclein", "3D sonar", "time of flight mass spectrometry"])(
+    "retains %s for manual local collection", text => {
+      expect(classifySelection(text)).toMatchObject({ kind: "term", cleaned: text });
+    },
+  );
+  it.each(["Fig. 2", "p < 0.05", "We study the following problem", "12345", "E = mc^2"])(
+    "excludes %s from collection", text => expect(classifySelection(text).kind).toBe("sentence"),
+  );
+  it.each(["laser", "classifier", "receiver", "transformer", "forest", "MBES", "LiDAR"])(
+    "protects %s from suffix stripping", text => {
+      expect(generateLemmaCandidates(text)).toEqual([text.toLowerCase()]);
+    },
+  );
+  it("preserves hyphenated compounds, regular plurals and comparatives", () => {
+    expect(cleanSelectedText("state-\nof-the-art")).toBe("state-of-the-art");
+    expect(generateLemmaCandidates("waves")[0]).toBe("wave");
+    expect(generateLemmaCandidates("easier")[0]).toBe("easy");
+    expect(generateLemmaCandidates("biggest")[0]).toBe("big");
+  });
+});
